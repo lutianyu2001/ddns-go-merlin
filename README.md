@@ -92,7 +92,7 @@ Open **DDNS-Go** in the router's left menu.
    read from a network interface by default, and the WAN interface is marked in the list.
 3. Turn on **Enable ddns-go** and press **Apply**.
 
-**Update now** restarts ddns-go, which compares the addresses and updates the records at once.
+**Update DNS** restarts ddns-go, which compares the addresses and updates the records at once.
 
 ### Configurations
 

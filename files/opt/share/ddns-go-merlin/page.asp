@@ -87,7 +87,7 @@ var TEXT = {
 	stopped: ["未运行", "Stopped"],
 	unknown: ["正在读取", "Loading"],
 	version: ["版本", "Version"],
-	updateNow: ["立即更新", "Update now"],
+	updateNow: ["更新域名解析", "Update DNS"],
 	general: ["基本设置", "General"],
 	enable: ["启用 ddns-go", "Enable ddns-go"],
 	interval: ["检查间隔（秒）", "Check interval (seconds)"],
