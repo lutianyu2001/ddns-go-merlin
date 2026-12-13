@@ -4,7 +4,8 @@
     <a href="../README.md">English</a> | <strong>中文</strong>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)<br>
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Release](https://img.shields.io/github/v/release/lutianyu2001/ddns-go-merlin)](https://github.com/lutianyu2001/ddns-go-merlin/releases/latest)<br>
 [![CI](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml/badge.svg)](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml)
 
 在 Asuswrt-Merlin 路由器上运行 [ddns-go](https://github.com/jeessy2/ddns-go)，直接在路由器的管理页面中设置。

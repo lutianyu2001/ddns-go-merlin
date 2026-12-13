@@ -4,7 +4,8 @@
     <strong>English</strong> | <a href="./README/README_CN.md">中文</a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)<br>
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Release](https://img.shields.io/github/v/release/lutianyu2001/ddns-go-merlin)](https://github.com/lutianyu2001/ddns-go-merlin/releases/latest)<br>
 [![CI](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml/badge.svg)](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml)
 
 Run [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, from the router's own web interface.
