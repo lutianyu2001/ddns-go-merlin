@@ -1,0 +1,79 @@
+# The release: pushing a version tag runs ci.yml, builds the package and creates the GitHub release with it and
+# with an opkg feed beside it (Packages, Packages.gz), so that a router installs and upgrades from
+# releases/latest/download. By hand: RELEASE_VERSION=<TAG> scripts/build-ipk.sh, scripts/make-feed.sh dist, then
+# gh release create with the files in dist/.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  # Whether the tag is a pre-release: one that ends in -alpha, -beta, -rc, -pre, -preview or -dev, with or without a
+  # number after it (v1.2.0-rc.1, v1.2.0-rc1). It gets a GitHub pre-release, which releases/latest leaves out, so no
+  # router upgrades to it.
+  kind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      prerelease: ${{ steps.kind.outputs.prerelease }}
+    steps:
+      - id: kind
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if printf '%s\n' "$TAG" | grep -Eq -- '-(alpha|beta|rc|pre|preview|dev)\.?[0-9]*$'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ./ rather than $/, which actionlint 1.7.12 does not know yet.
+  ci: # zizmor: ignore[self-repository]
+    uses: ./.github/workflows/ci.yml
+
+  # Builds from the tag, with neither a secret nor a token that can write.
+  build:
+    needs: [kind, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the package and its feed
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          scripts/build-ipk.sh
+          scripts/make-feed.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-ipk
+          path: dist/
+          if-no-files-found: error
+
+  # Creates the release from the files build made, and runs none of the project's code.
+  github-release:
+    needs: [kind, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-ipk
+          path: dist/
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.kind.outputs.prerelease }}
+        run: |
+          gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --prerelease="$PRERELEASE"

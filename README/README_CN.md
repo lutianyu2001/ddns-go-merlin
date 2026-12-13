@@ -44,28 +44,38 @@
 
 ## 安装
 
-在 Linux 上打包：
+通过 SSH 在路由器上运行：
+
+```bash
+echo 'src/gz ddns-go-merlin https://github.com/lutianyu2001/ddns-go-merlin/releases/latest/download' >> /opt/etc/opkg.conf
+opkg update
+opkg install ddns-go-merlin
+```
+
+升级：
+
+```bash
+opkg update
+opkg upgrade ddns-go-merlin
+```
+
+卸载：
+
+```bash
+opkg remove ddns-go-merlin
+```
+
+设置会保留在 `/opt/etc/ddns-go-merlin/` 中。
+
+### 从源码构建
+
+在 Linux 上运行，软件包生成在 `dist/` 中：
 
 ```bash
 git clone https://github.com/lutianyu2001/ddns-go-merlin.git
 cd ddns-go-merlin
 scripts/build-ipk.sh
 ```
-
-安装到路由器：
-
-```bash
-scp -O dist/ddns-go-merlin-*.ipk <ROUTER>:/tmp/
-ssh <ROUTER> 'opkg install /tmp/ddns-go-merlin-*.ipk'
-```
-
-卸载：
-
-```bash
-ssh <ROUTER> opkg remove ddns-go-merlin
-```
-
-设置会保留在 `/opt/etc/ddns-go-merlin/` 中。
 
 ## 用法
 

@@ -4,6 +4,8 @@
 # Usage: scripts/build-ipk.sh [<OUT_DIR>]
 #   <OUT_DIR>  where the .ipk files go; default: dist/
 #
+# The version is RELEASE_VERSION when it is set (a tag, such as v0.1.0), else what git describe gives for the latest tag.
+#
 # Downloads upstream's release files into .cache/ (kept between runs), checks each against the
 # SHA-256 recorded in upstream.conf, and writes ddns-go-merlin-<version>-<arch>.ipk. The same
 # inputs give the same bytes: file times, owners and order inside the archives are fixed.
@@ -12,7 +14,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/dist}
 cache=$root/.cache
-version=$(tr -d ' \n' < "$root/VERSION")
+version=${RELEASE_VERSION:-$(git -C "$root" describe --tags --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)}
+version=${version#v}
+# opkg takes 0.1.0~rc.1, unlike 0.1.0-rc.1, for older than 0.1.0.
+opkg_version=$(echo "$version" | sed -E 's/-(alpha|beta|rc|pre|preview|dev)/~\1/')
 # shellcheck source=/dev/null
 . "$root/upstream.conf"
 epoch=$(git -C "$root" log -1 --format=%ct 2>/dev/null || echo 1700000000)
@@ -88,7 +93,7 @@ echo "$BINARIES" | while read -r arch file sha; do
 	chmod 644 "$share/page.asp" "$share/icon.svg" "$share/import.js" "$share/js-yaml.js"
 
 	size=$(du -sb "$work/data" | cut -f1)
-	sed -e "s/@PKG_VERSION@/$version/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$size/" \
+	sed -e "s/@PKG_VERSION@/$opkg_version/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$size/" \
 		-e "s/@DDNS_GO_VERSION@/$DDNS_GO_VERSION/" "$root/control/control.in" > "$work/control/control"
 	install -m 755 "$root/control/postinst" "$root/control/prerm" "$work/control/"
 

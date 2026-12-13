@@ -44,28 +44,38 @@ Run [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, f
 
 ## Installation
 
-Build the package on Linux:
+On the router, over SSH:
+
+```bash
+echo 'src/gz ddns-go-merlin https://github.com/lutianyu2001/ddns-go-merlin/releases/latest/download' >> /opt/etc/opkg.conf
+opkg update
+opkg install ddns-go-merlin
+```
+
+Upgrade:
+
+```bash
+opkg update
+opkg upgrade ddns-go-merlin
+```
+
+Uninstall:
+
+```bash
+opkg remove ddns-go-merlin
+```
+
+The settings are kept in `/opt/etc/ddns-go-merlin/`.
+
+### Building from Source
+
+On Linux, writes the package to `dist/`:
 
 ```bash
 git clone https://github.com/lutianyu2001/ddns-go-merlin.git
 cd ddns-go-merlin
 scripts/build-ipk.sh
 ```
-
-Install it on the router:
-
-```bash
-scp -O dist/ddns-go-merlin-*.ipk <ROUTER>:/tmp/
-ssh <ROUTER> 'opkg install /tmp/ddns-go-merlin-*.ipk'
-```
-
-Uninstall it:
-
-```bash
-ssh <ROUTER> opkg remove ddns-go-merlin
-```
-
-The settings are kept in `/opt/etc/ddns-go-merlin/`.
 
 ## Usage
 
