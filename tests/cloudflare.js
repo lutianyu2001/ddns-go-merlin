@@ -1,5 +1,6 @@
 // Stands in for curl in tests/run.sh and answers as Cloudflare's API does, from the records in the JSON file
 // $CLOUDFLARE: {token, zones: {<name>: <id>}, records: [{id, zone, type, name, content, comment}], deny: <record id>}.
+// "deny" is a record that may not be changed or deleted.
 // Each request is added to $CLOUDFLARE.log, with the whole command line, so that the test can look for the token there.
 "use strict";
 const fs = require("fs");
@@ -24,6 +25,7 @@ if (method === "GET") {
 		&& r.name === q.get("name") && (!q.has("comment") || r.comment === q.get("comment"))))));
 }
 if (path[3] === db.deny) { answer(null, [{ code: 9109, message: "Unauthorized to access requested resource" }]); }
-db.records = db.records.filter(r => r.id !== path[3]);
+if (method === "PATCH") { Object.assign(db.records.find(r => r.id === path[3]), JSON.parse(args[args.indexOf("--data") + 1])); }
+else { db.records = db.records.filter(r => r.id !== path[3]); }
 fs.writeFileSync(file, JSON.stringify(db));
 answer({ id: path[3] });

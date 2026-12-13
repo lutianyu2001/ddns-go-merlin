@@ -73,6 +73,9 @@ echo other > "$t/www/user/user1.asp"   # another addon holds the first slot
 
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
 stub nvram 'case "$2" in wan0_ifname) echo eth0 ;; wan0_proto) echo dhcp ;; ddns_enable_x) echo 1 ;; ddns_server_x) echo CUSTOM ;; ddns_hostname_x) echo host.example.com ;; esac'
+export CLOUDFLARE="$t/cloudflare.json"
+stub curl "exec node '$root/tests/cloudflare.js' \"\$@\""
+echo '{"token": "none", "zones": {}, "records": []}' > "$CLOUDFLARE"
 stub cru "echo \"\$@\" >> $t/cru.log"
 stub logger 'exit 0'
 stub umount 'exit 0'
@@ -154,9 +157,7 @@ check "ddns-start reports failure while ddns-go is off" grep -qx 0 "$t/ddns_cust
 
 send r4b "$(page_settings true false "$(entry e1 "")")"
 check "option off: ddns-go runs, ddns-start stays the old one" bash -c "jq -e '.running == true' '$state' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
-# Removing the DNS records: curl is tests/cloudflare.js, which answers as Cloudflare does.
-export CLOUDFLARE="$t/cloudflare.json"
-stub curl "exec node '$root/tests/cloudflare.js' \"\$@\""
+# Marking and removing the DNS records. The one of "home 1" belongs to a domain given that comment.
 cloudflare_db() { # [<jq program changing it>]
 	jq -n '{token: "s3cret", zones: {"example.com": "z1", "example.org": "z2", "sub.example.org": "z3"}, records: [
 		{id: "r1", zone: "z1", type: "A", name: "a.example.com", content: "192.0.2.1"},
@@ -172,6 +173,7 @@ cloudflare_db() { # [<jq program changing it>]
 	]} | '"${1:-.}" > "$CLOUDFLARE"
 	: > "$CLOUDFLARE.log"
 }
+comments() { jq -c '[.records[] | select(.comment) | {(.id): .comment}] | add' "$CLOUDFLARE"; }
 left() { jq -r '[.records[].id] | join(" ")' "$CLOUDFLARE"; }
 remove() { # <request id>
 	sed -i '/^ddnsgo_/d' "$custom"; echo "ddnsgo_req $1" >> "$custom"
@@ -185,44 +187,83 @@ two_entries() { # <provider of the second>
 		"x:sub.example.org", "a.example.com"]}')
 	page_settings true true "$a" "$b"
 }
-ours="A a.example.com 192.0.2.1
-AAAA a.example.com 2001:db8::1
+ours="AAAA a.example.com 2001:db8::1
 AAAA c.example.com 2001:db8::1
 AAAA deep.sub.example.org 2001:db8::1
 AAAA x.sub.example.org 2001:db8::1
 AAAA xn--fiq228c.xn--bcher-kva.example.com 2001:db8::1"
 
+minute() { rm -f "$t/tmp/ddns-go-merlin.unmarked"; sh "$dgm" state < /dev/null; }
+created() { echo "2026/01/01 00:00:0$1 Added domain $2 successfully! IP: $3" >> "$t/opt/var/log/ddns-go-merlin.log"; }
+change_db() { jq "$1" "$CLOUDFLARE" > "$CLOUDFLARE.new" && mv "$CLOUDFLARE.new" "$CLOUDFLARE"; }
+marked='{"r2":"【DDNS-GO】","r5":"【DDNS-GO】","r7":"【DDNS-GO】","r8":"home 1","r9":"work","r10":"【DDNS-GO】"}'
 cloudflare_db
 send m1 "$(two_entries cloudflare)"
-check "records: exactly the ones ddns-go keeps" test "$(sh "$dgm" records < /dev/null | LC_ALL=C sort)" = "$ours"
-check "records: listing deletes nothing" test "$(left)" = "r1 r2 r3 r4 r5 r6 r7 r8 r9 r10"
-cloudflare_db '.deny = "r5"'
+check "mark: ddns-go gets the domains as they were entered" bash -c "[ \"\$(jq -c '[.dnsconf[].ipv6.domains]' '$t/opt/etc/ddns-go-merlin/ddns-go.json')\" = \"\$(jq -c '[.ddns.dnsconf[].ipv6.domains]' '$settings')\" ] && ! grep -rq DDNS-GO '$t/opt/etc/ddns-go-merlin'"
+minute
+check "mark: nothing asked while ddns-go has created no record" test ! -s "$CLOUDFLARE.log"
+created 1 a.example.com 2001:db8::1
+created 2 deep.sub.example.org 2001:db8::1
+created 3 中文.bücher.example.com 2001:db8::1
+created 4 c.example.com 2001:db8::1
+change_db '.token = "another"'
+minute
+check "mark, token refused: nothing changed, ddns-go runs" bash -c "jq -e '.running == true' '$state' && ! grep -q PATCH '$CLOUDFLARE.log'"
+change_db '.token = "s3cret" | .deny = "r7"'
+minute
+check "mark, one refused: the ones before it are marked" test "$(comments)" = '{"r2":"【DDNS-GO】","r5":"【DDNS-GO】","r8":"home 1","r9":"work"}'
+change_db 'del(.deny)'
+minute
+created 5 x.sub.example.org 2001:db8::1
+sh "$dgm" service-event start ddnsgomerlinclearlog < /dev/null
+check "mark: exactly the records ddns-go created, also when the log is cleared" test "$(comments)" = "$marked"
+: > "$CLOUDFLARE.log"
+minute
+check "mark: no request when nothing is new" test ! -s "$CLOUDFLARE.log"
+change_db '.records += [{id: "r11", zone: "z1", type: "AAAA", name: "a.example.com", content: "2001:db8::1"}]'
+cp "$CLOUDFLARE" "$t/marked.json"
+marked_db() { jq "${1:-.}" "$t/marked.json" > "$CLOUDFLARE"; : > "$CLOUDFLARE.log"; }
+check "records: exactly the ones ddns-go created" test "$(sh "$dgm" records < /dev/null | LC_ALL=C sort)" = "$ours"
+check "records: listing deletes nothing" test "$(left)" = "r1 r2 r3 r4 r5 r6 r7 r8 r9 r10 r11"
+marked_db '.deny = "r5"'
 remove m2
 check "remove, one refused: reported, ddns-go runs on and stays enabled" jq -e '.req == "m2" and .ok == false and .error == "removeFailed" and .running == true and .settings.merlin.enabled == true' "$state"
 check "remove, one refused: the log gives the reason" grep -q 'Unauthorized to access requested resource' "$t/opt/var/log/ddns-go-merlin.log"
-cloudflare_db '.ignorefilter = true'
+marked_db '.ignorefilter = true'
 remove m3
 check "remove, records of other names in the answer: nothing deleted" bash -c "jq -e '.req == \"m3\" and .ok == false' '$state' && ! grep -q DELETE '$CLOUDFLARE.log'"
-cloudflare_db '.token = "another"'
+marked_db '.token = "another"'
 remove m4
 check "remove, token refused: nothing deleted" bash -c "jq -e '.req == \"m4\" and .ok == false and .running == true' '$state' && ! grep -q DELETE '$CLOUDFLARE.log'"
-cloudflare_db '.zones = {"example.com": "z1"}'
+marked_db '.zones = {"example.com": "z1"}'
 remove m5
 check "remove, a domain's zone missing: nothing deleted" bash -c "jq -e '.req == \"m5\" and .ok == false' '$state' && ! grep -q DELETE '$CLOUDFLARE.log'"
-cloudflare_db
+marked_db
 send m6 "$(two_entries alidns)"
 remove m7
 check "remove, a provider it cannot do: nothing deleted" bash -c "jq -e '.req == \"m7\" and .ok == false and .running == true' '$state' && ! grep -q DELETE '$CLOUDFLARE.log'"
 send m8 "$(two_entries cloudflare)"
-cloudflare_db
+cp "$t/opt/etc/ddns-go-merlin/created" "$t/created"
+marked_db '.records[1].comment = ""'   # a mark taken away by hand
 remove m9
-check "remove: every record of ours gone, every other left" test "$(left)" = "r3 r4 r6 r9"
+check "remove: what ddns-go created is gone, but for one that lost its mark, every other left" test "$(left)" = "r1 r2 r3 r4 r6 r9 r11"
 check "remove: ddns-go stopped, switched off and saved, ddns-start put back" bash -c "jq -e '.req == \"m9\" and .ok == true and .running == false and .settings.merlin.enabled == false' '$state' && jq -e '.merlin.enabled == false and .ddns.dnsconf[1].dns.secret == \"s3cret\" and .ddns.dnsconf[0].ipv4.domains == [\"a.example.com\"]' '$settings' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
 check "remove: settings still readable by the owner alone" test "$(stat -c %a "$settings")" = 600
 check "remove: the token on no command line, nothing left in /tmp" bash -c "! grep -q s3cret '$CLOUDFLARE.log' && ! ls '$t'/tmp/ddns-go-merlin.want* '$t'/tmp/ddns-go-merlin.found*"
-cloudflare_db
+marked_db
 sh "$dgm" service-event start ddnsgomerlinremove < /dev/null
 check "remove: the same request again does nothing" test ! -s "$CLOUDFLARE.log"
+cp "$t/created" "$t/opt/etc/ddns-go-merlin/created"
+remove m10
+check "remove, ddns-go already off: the same" test "$(left)" = "r1 r3 r4 r6 r9 r11"
+cloudflare_db
+remove m11
+check "remove: nothing ddns-go created, nothing deleted" test "$(left)" = "r1 r2 r3 r4 r5 r6 r7 r8 r9 r10"
+cloudflare_db '.records[7].comment = "x 家"'
+send m12 "$(page_settings true true "$(entry e1 s3cret | jq '.ipv4.enable = false | .ipv6 = {enable: true, domains: ["c.example.com?proxied=true&comment=x+%e5%ae%b6"]}')")"
+created 6 c.example.com 2001:db8::1
+remove m13
+check "remove: a domain's own comment read in any encoding, its record just created" test "$(left)" = "r1 r2 r3 r4 r5 r6 r7 r9 r10"
 
 send r5 "$(page_settings true true "$(entry e1 "")")"
 sh "$dgm" uninstall < /dev/null

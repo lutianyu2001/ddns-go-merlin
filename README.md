@@ -36,8 +36,7 @@ page, so it listens on no port. The settings are in the router's left menu, belo
 - Several configurations side by side, for domains at different providers or accounts
 - The 28 DNS providers of ddns-go 6.18.1, a callback URL for others, and webhook notifications
 - Import of a ddns-go configuration from a file or the clipboard
-- Removal of the DNS records and switching ddns-go off in one step, for Cloudflare
-- ddns-go's status and log on the same page
+- Removal of the records ddns-go created, for Cloudflare
 - The firmware's own DDNS status follows ddns-go
 - A page in Chinese or English, after the router's language
 
@@ -86,71 +85,33 @@ The settings stay in `/opt/etc/ddns-go-merlin/` for a later install. Delete that
 
 ## Usage
 
-Open **DDNS-Go** in the router's left menu.
+Open **DDNS-Go** in the router's left menu, enter the DNS provider and the domains, turn on **Enable ddns-go** and
+press **Apply**.
 
-1. Under **DNS provider**, choose the provider and enter its ID and secret.
-2. Under **IPv4** and **IPv6**, turn on **Enable** for the addresses to publish and list the domains. The address is
-   read from a network interface by default, and the WAN interface is marked in the list.
-3. Turn on **Enable ddns-go** and press **Apply**.
-
-**Update DNS** restarts ddns-go, which compares the addresses and updates the records at once.
+**Update DNS** restarts ddns-go, which then compares the addresses and updates the records at once.
 
 ### Removing the DNS Records
 
-**Remove DNS** lists the domains of the saved configurations and asks for confirmation. It then deletes their records
-at the provider, turns **Enable ddns-go** off and saves that. The other settings stay, so ddns-go creates the records
-again once it is enabled.
-
-- It works with Cloudflare. The button is off while a saved configuration uses another provider.
-- ddns-go does not mark its records. All A records of the domains under **IPv4** and all AAAA records of those under
-  **IPv6** are deleted, also ones made by hand, unless the domain carries `?comment=`. Records of other types or names
-  stay.
-- When a record cannot be deleted, ddns-go stays enabled, starts again and creates the records already deleted. The
-  log gives the reason.
-
-`/opt/sbin/ddns-go-merlin records` lists the records that would be deleted and changes nothing.
-
-### Configurations
-
-Domains at another provider, or another account, go into a configuration of their own. Press **Add** beside
-**Configuration**, and switch between configurations in the list there. A configuration with nothing entered is left
-out when the settings are saved.
-
-### Secrets and Drafts
-
-The eye in the secret's field shows what was typed or imported there. A saved secret is never sent back to the
-browser, so it cannot be shown. Leave the field empty to keep it, or type a new one to replace it.
-
-Changes not applied yet are kept in the browser and come back after a reload, except secrets.
+**Remove DNS** deletes the records ddns-go created and switches ddns-go off. It works with Cloudflare only, where the
+package puts `【DDNS-GO】` at the start of the comment of each record ddns-go creates. A record without the mark is
+never deleted: one that was there before ddns-go stays, with the address ddns-go gave it last.
 
 ### Importing a ddns-go Configuration
 
-**Import**, beside **Configuration**, reads the configuration file of a ddns-go that runs elsewhere. The file is
-`.ddns_go_config.yaml`, in the home directory of the user ddns-go runs as, or in the directory mounted at `/root` when
-it runs in Docker. The name starts with a dot, so a file dialog may hide it. A copy under another name works as well.
+**Import** reads `.ddns_go_config.yaml` of a ddns-go that runs elsewhere. The file is in the home directory of the user
+ddns-go runs as, or with Docker in the directory mounted at `/root`.
 
-- **Choose a file** reads the file from your computer.
-- **From the clipboard** reads the file's whole text after you copied it. Browsers let a page read the clipboard only
-  over HTTPS. Over HTTP a field appears, and pasting into it imports the text.
-
-The imported configurations, secrets included, and the webhook take the place of those on the page. Nothing is saved
-until you press **Apply**, and **Undo** in the message brings back what was there. The file is read in the browser.
-The login, language and access limit of ddns-go's own web page are not imported, since that page is not used here.
-
-Note: an address read from a network interface is the **router's own** after the import. An interface that has no
-address on the router is replaced by the WAN interface, and the message says so. Check this for IPv6, where the old
-address may have been that of the machine ddns-go ran on.
+Note: an address read from a network interface is the **router's own** after the import. Check this for IPv6, where it
+may have been that of the machine ddns-go ran on.
 
 ### The Firmware's Own DDNS
 
-Asuswrt-Merlin uses the host name of its own DDNS settings elsewhere, for example as the endpoint in the WireGuard
-client configurations it generates. To keep that working, choose **Custom** as the server under WAN, DDNS, and enter
-the host name there.
+Asuswrt-Merlin uses the host name of its own DDNS settings elsewhere, for example in the WireGuard client
+configurations it generates. To keep that working, choose **Custom** as the server under WAN, DDNS, and enter the host
+name there.
 
-**Let the firmware's DDNS follow ddns-go** is on by default. While ddns-go is enabled, the package provides
-`/jffs/scripts/ddns-start`, which reports DDNS as working while ddns-go runs. A `ddns-start` script that was already
-there is kept as `/jffs/scripts/ddns-start.before-ddns-go-merlin`. It is put back when the option is turned off,
-ddns-go is disabled or the package is removed.
+The package then reports to the firmware through `/jffs/scripts/ddns-start`. A script that was already there is kept
+as `ddns-start.before-ddns-go-merlin` and put back when ddns-go is disabled or the package is removed.
 
 ### Command Line
 
@@ -160,7 +121,7 @@ ddns-go is disabled or the package is removed.
 | `/opt/sbin/ddns-go-merlin start` | Start ddns-go, when it is enabled on the page |
 | `/opt/sbin/ddns-go-merlin stop` | Stop ddns-go |
 | `/opt/sbin/ddns-go-merlin restart` | Restart ddns-go |
-| `/opt/sbin/ddns-go-merlin records` | List the DNS records ddns-go keeps at Cloudflare |
+| `/opt/sbin/ddns-go-merlin records` | List the DNS records that **Remove DNS** would delete |
 | `/opt/etc/init.d/S99ddns-go-merlin restart` | Mount the page again and restart ddns-go |
 
 Run the last one when the page says that the router did not respond. If it still does, the settings may be too large

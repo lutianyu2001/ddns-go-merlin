@@ -56,15 +56,14 @@ textarea.dgm-wide { font-family: Lucida Console, Consolas, monospace; resize: ve
 	border: 1px solid #222; color: #d6e2e6; font: 12px/1.45 Lucida Console, Consolas, monospace;
 	white-space: pre-wrap; word-break: break-all; }
 .dgm-row-off { display: none; }
-#dgm_ask { width: 440px; max-width: 90vw; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid #222;
+#dgm_ask { width: 480px; max-width: 90vw; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid #222;
 	border-radius: 6px; background: #4D595D; color: #fff; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,.5);
 	opacity: 0; transform: translateY(-8px); transition: opacity .25s ease, transform .25s cubic-bezier(.4,0,.2,1); }
 #dgm_ask::backdrop { background: rgba(0,0,0,.55); opacity: 0; transition: opacity .25s ease; }
 #dgm_ask.in, #dgm_ask.in::backdrop { opacity: 1; transform: none; }
 #dgm_ask h3 { margin: 0 0 10px; font-size: 15px; }
 #dgm_ask ul { max-height: 220px; overflow: auto; margin: 10px 0 16px; padding: 4px 10px; list-style: none; background: #21282a; }
-#dgm_ask li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; word-break: break-all; }
-#dgm_ask li span { flex: none; color: #b9c7cb; }
+#dgm_ask li { padding: 5px 0; font-weight: bold; word-break: break-all; }
 #dgm_ask div { text-align: right; }
 #dgm_ask .dgm-danger { background: #b3261e; }
 @media (prefers-reduced-motion: reduce) {
@@ -100,7 +99,7 @@ var TEXT = {
 	version: ["版本", "Version"],
 	updateNow: ["更新域名解析", "Update DNS"],
 	removeDns: ["移除域名解析", "Remove DNS"],
-	removeAsk: ["将从 {p} 删除以下域名解析，并关闭 ddns-go", "These records will be deleted from {p}, and ddns-go switched off"],
+	removeAsk: ["将关闭 ddns-go，并从 {p} 删除它为以下域名新建的解析", "This switches ddns-go off and deletes the records it created at {p} for"],
 	removeYes: ["移除", "Remove"],
 	cancel: ["取消", "Cancel"],
 	removing: ["正在移除域名解析…", "Removing the DNS records…"],
@@ -360,20 +359,19 @@ function save() {
 
 // ---------------------------------------------------------------- removing the DNS records
 
-// What the saved settings make ddns-go keep, as {providers, names: [{name, types}]}. The backend works
+// The providers and the names of the domains in the saved settings, as {providers, names}. The backend works
 // from the saved settings too, so edits not applied yet count for nothing here.
 function savedRecords() {
-	var out = { providers: [], names: [] }, byName = {};
+	var out = { providers: [], names: [] };
 	(state ? state.settings.ddns.dnsconf : []).forEach(function (c) {
-		[["ipv4", "IPv4"], ["ipv6", "IPv6"]].forEach(function (f) {
-			if (!c[f[0]].enable) { return; }
-			c[f[0]].domains.forEach(function (d) {
+		["ipv4", "ipv6"].forEach(function (f) {
+			if (!c[f].enable) { return; }
+			c[f].domains.forEach(function (d) {
 				// "sub:root?option=..." names sub.root.
 				var name = d.split("?")[0].trim().split(":").filter(Boolean).join(".");
 				if (!name) { return; }
 				if (out.providers.indexOf(c.dns.name) < 0) { out.providers.push(c.dns.name); }
-				if (!byName["_" + name]) { out.names.push(byName["_" + name] = { name: name, types: [] }); }
-				if (byName["_" + name].types.indexOf(f[1]) < 0) { byName["_" + name].types.push(f[1]); }
+				if (out.names.indexOf(name) < 0) { out.names.push(name); }
 			});
 		});
 	});
@@ -400,7 +398,7 @@ function askRemove() {
 	var ul = $id("dgm_ask_list");
 	ul.innerHTML = "";
 	list.names.forEach(function (n) {
-		ul.appendChild(el("li", {}, [el("b", { text: n.name }), el("span", { text: n.types.join(ZH ? "、" : ", ") })]));
+		ul.appendChild(el("li", { text: n }));
 	});
 	box.showModal();
 	$id("dgm_ask_no").focus();
