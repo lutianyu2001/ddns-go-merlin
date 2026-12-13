@@ -1,0 +1,12 @@
+#!/bin/sh
+# Entware runs this at boot (start) and before the disk is unmounted (stop).
+
+HELPER=/opt/sbin/ddns-go-merlin
+
+case "$1" in
+	start) "$HELPER" boot ;;
+	stop | kill) "$HELPER" shutdown ;;
+	restart | reconfigure) "$HELPER" shutdown; "$HELPER" boot ;;
+	check) "$HELPER" status ;;
+	*) echo "Usage: $0 {start|stop|restart|check}"; exit 1 ;;
+esac

@@ -1,0 +1,26 @@
+ipv4:
+  enable: true
+  gettype: url
+  url: https://myip.ipip.net
+  netinterface: ""
+  domains:
+  - old.example.com
+ipv6:
+  enable: false
+  gettype: url
+  url: ""
+  netinterface: ""
+  domains:
+  - ""
+dns:
+  name: dnspod
+  id: "12345"
+  secret: abc
+user:
+  username: ""
+  password: ""
+webhook:
+  webhookurl: ""
+  webhookrequestbody: ""
+notallowwanaccess: true
+ttl: ""

@@ -1,0 +1,63 @@
+dnsconf:
+    - name: home
+      ipv4:
+        enable: true
+        gettype: netInterface
+        url: https://myip.ipip.net, https://ddns.oray.com/checkip
+        netinterface: ens3
+        cmd: ""
+        domains:
+            - a.example.com
+            - www:b.example.com
+      ipv6:
+        enable: true
+        gettype: netInterface
+        url: ""
+        netinterface: ens3
+        cmd: ""
+        ipv6reg: '@2'
+        domains:
+            - a.example.com
+      dns:
+        name: cloudflare
+        id: ""
+        secret: 'tok: "1" #x'
+        extparam: ""
+      ttl: "600"
+      httpinterface: ens3
+    - name: ""
+      ipv4:
+        enable: false
+        gettype: url
+        url: https://4.ipw.cn
+        netinterface: ""
+        cmd: ""
+        domains:
+            - ""
+      ipv6:
+        enable: true
+        gettype: cmd
+        url: ""
+        netinterface: ""
+        cmd: ip -6 addr show br0 | grep inet6
+        ipv6reg: ""
+        domains:
+            - c.example.com
+      dns:
+        name: alidns
+        id: 0123
+        secret: s2
+      ttl: ""
+      httpinterface: ""
+user:
+    username: admin
+    password: example
+webhook:
+    webhookurl: https://hook.example.com
+    webhookrequestbody: |-
+        {
+          "text": "#{ipv4Addr}"
+        }
+    webhookheaders: 'Authorization: Bearer x'
+notallowwanaccess: true
+lang: zh

@@ -1,0 +1,453 @@
+#!/bin/sh
+# ddns-go-merlin: runs ddns-go on Asuswrt-Merlin and serves its page in the router's own web interface.
+#
+# Usage: ddns-go-merlin <command>
+#   boot                 install the hooks, mount the page, start ddns-go when enabled (S99ddns-go-merlin start)
+#   shutdown             stop ddns-go and take the page off the web interface (S99ddns-go-merlin stop)
+#   start | stop | restart   the ddns-go process alone
+#   status               print whether ddns-go runs
+#   state                rewrite the state file the page reads (run every minute by cron)
+#   service-event <event> <target>   called from /jffs/scripts/service-event for the page's requests
+#   ddns-start [<ip>]    called from /jffs/scripts/ddns-start: tells the firmware whether DDNS is up
+#   uninstall            remove everything outside the package's own files (prerm)
+#
+# The page never talks to ddns-go: ddns-go runs with -noweb and listens on no port. The page reads
+# /www/user/ddns-go-merlin/state.js and log.js through the router's httpd, and writes through the
+# firmware's custom settings (ddnsgo_req, ddnsgo_d<N>) followed by the service event ddnsgomerlin<action>.
+#
+# Every path can be moved for tests with the DGM_* variables below.
+
+PKG_VERSION="@PKG_VERSION@"
+
+: "${DGM_OPT:=/opt}"
+: "${DGM_WWW:=/www}"
+: "${DGM_JFFS:=/jffs}"
+: "${DGM_TMP:=/tmp}"
+: "${DGM_HELPER:=/usr/sbin/helper.sh}"
+
+SELF="$DGM_OPT/sbin/ddns-go-merlin"
+SHARE="$DGM_OPT/share/ddns-go-merlin"
+BIN="$DGM_OPT/lib/ddns-go-merlin/ddns-go"
+CONF_DIR="$DGM_OPT/etc/ddns-go-merlin"
+SETTINGS="$CONF_DIR/settings.json"
+CFG="$CONF_DIR/ddns-go.json"
+LOG="$DGM_OPT/var/log/ddns-go-merlin.log"
+PIDFILE="$DGM_OPT/var/run/ddns-go-merlin.pid"
+WEB="$DGM_WWW/user/ddns-go-merlin"
+MENU_LIVE="$DGM_WWW/require/modules/menuTree.js"
+MENU_TMP="$DGM_TMP/menuTree.js"
+CUSTOM="$DGM_JFFS/addons/custom_settings.txt"
+SCRIPTS="$DGM_JFFS/scripts"
+REQ_FILE="$DGM_TMP/ddns-go-merlin.req"
+LOCK="$DGM_TMP/ddns-go-merlin.lock"
+TITLE="DDNS-Go"
+MARK="# ddns-go-merlin"
+LOG_MAX_BYTES=131072
+LOG_KEEP_LINES=400
+
+say() { logger -t ddns-go-merlin "$*" 2>/dev/null; echo "ddns-go-merlin: $*" >&2; }
+
+# ---------------------------------------------------------------- settings
+
+DEFAULT_SETTINGS='{"merlin":{"enabled":false,"interval":300,"skipverify":false,"dns":"","firmware_ddns":true},"ddns":{"dnsconf":[],"webhook":{"webhookurl":"","webhookrequestbody":"","webhookheaders":""},"lang":"zh"}}'
+
+# Turns whatever the page sent into settings of the exact shape and types we keep.
+JQ_NORMALIZE='
+def s: if type == "string" then . else "" end;
+def b: . == true;
+def dom: if type == "array" then map(select(type == "string" and length > 0)) else [] end;
+def ipc: {
+  enable: (.enable | b),
+  gettype: (.gettype | s | if . == "url" or . == "cmd" then . else "netInterface" end),
+  url: (.url | s), netinterface: (.netinterface | s), cmd: (.cmd | s),
+  domains: (.domains | dom)
+};
+def norm: {
+  merlin: {
+    enabled: (.merlin.enabled | b),
+    interval: ((.merlin.interval | if type == "number" then . else 300 end) | floor
+               | if . < 30 then 30 elif . > 86400 then 86400 else . end),
+    skipverify: (.merlin.skipverify | b),
+    dns: (.merlin.dns | s),
+    firmware_ddns: (.merlin.firmware_ddns != false)
+  },
+  ddns: {
+    dnsconf: [ (.ddns.dnsconf // [])[] | {
+      merlinid: (.merlinid | s),
+      name: (.name | s),
+      ipv4: (.ipv4 | ipc),
+      ipv6: ((.ipv6 | ipc) + {ipv6reg: (.ipv6.ipv6reg | s)}),
+      dns: {name: (.dns.name | s), id: (.dns.id | s), secret: (.dns.secret | s), extparam: (.dns.extparam | s)},
+      ttl: (.ttl | s),
+      httpinterface: (.httpinterface | s)
+    } ],
+    webhook: {
+      webhookurl: (.ddns.webhook.webhookurl | s),
+      webhookrequestbody: (.ddns.webhook.webhookrequestbody | s),
+      webhookheaders: (.ddns.webhook.webhookheaders | s)
+    },
+    lang: (.ddns.lang | if . == "en" then "en" else "zh" end)
+  }
+};
+'
+
+# The page never receives a saved secret, so an entry that comes back with an empty one keeps the
+# secret of the saved entry with the same merlinid.
+JQ_MERGE="$JQ_NORMALIZE"'
+($old[0] | norm) as $o
+| norm
+| .ddns.dnsconf |= map(
+    . as $e
+    | if $e.dns.secret == "" and $e.merlinid != "" and $e.dns.name != "callback" then
+        .dns.secret = (([$o.ddns.dnsconf[] | select(.merlinid == $e.merlinid) | .dns.secret][0]) // "")
+      else . end)
+'
+
+# A callback's "secret" is its request body, which the page has to show to be edited.
+JQ_MASK='.ddns.dnsconf |= map(if .dns.name == "callback" then .hassecret = false
+	else .hassecret = (.dns.secret != "") | .dns.secret = "" end)'
+
+JQ_DDNSGO='.ddns | .dnsconf |= map(del(.merlinid)) | . + {user: {username: "", password: ""}, notallowwanaccess: true}'
+
+ensure_settings() {
+	mkdir -p "$CONF_DIR" "$(dirname "$LOG")" "$(dirname "$PIDFILE")"
+	chmod 700 "$CONF_DIR"
+	if [ ! -s "$SETTINGS" ] || ! jq -e . "$SETTINGS" >/dev/null 2>&1; then
+		( umask 077; printf '%s\n' "$DEFAULT_SETTINGS" > "$SETTINGS" )
+	fi
+}
+
+setting() { jq -r "$1" "$SETTINGS" 2>/dev/null; }
+
+# ---------------------------------------------------------------- ddns-go process
+
+daemon_pid() {
+	[ -s "$PIDFILE" ] || return 1
+	_pid=$(cat "$PIDFILE" 2>/dev/null)
+	case "$_pid" in ''|*[!0-9]*) return 1 ;; esac
+	[ -r "/proc/$_pid/cmdline" ] || return 1
+	tr '\0' ' ' < "/proc/$_pid/cmdline" | grep -q "ddns-go-merlin/ddns-go" || return 1
+	echo "$_pid"
+}
+
+trim_log() {
+	[ -f "$LOG" ] || return 0
+	_size=$(wc -c < "$LOG" 2>/dev/null || echo 0)
+	[ "$_size" -gt "$LOG_MAX_BYTES" ] || return 0
+	# Rewritten in place: ddns-go keeps the file open for appending.
+	tail -n "$LOG_KEEP_LINES" "$LOG" > "$LOG.trim" && cat "$LOG.trim" > "$LOG"
+	rm -f "$LOG.trim"
+}
+
+stop_daemon() {
+	_pid=$(daemon_pid) || { rm -f "$PIDFILE"; return 0; }
+	kill "$_pid" 2>/dev/null
+	_n=0
+	while [ -d "/proc/$_pid" ] && [ "$_n" -lt 10 ]; do sleep 1; _n=$((_n + 1)); done
+	[ -d "/proc/$_pid" ] && kill -9 "$_pid" 2>/dev/null
+	rm -f "$PIDFILE"
+}
+
+# Starts ddns-go when the settings ask for it. Returns 0 when it runs or is meant to be off.
+start_daemon() {
+	ensure_settings
+	daemon_pid >/dev/null && return 0
+	[ "$(setting .merlin.enabled)" = "true" ] || return 0
+	[ "$(setting '.ddns.dnsconf | length')" -gt 0 ] 2>/dev/null || return 0
+	[ -x "$BIN" ] || { say "ddns-go binary is missing: $BIN"; return 1; }
+	( umask 077; jq "$JQ_DDNSGO" "$SETTINGS" > "$CFG.new" ) && mv -f "$CFG.new" "$CFG" || {
+		say "could not write $CFG"; return 1; }
+	trim_log
+	_interval=$(setting .merlin.interval)
+	_dns=$(setting .merlin.dns)
+	set -- -noweb -c "$CFG" -f "${_interval:-300}"
+	[ "$(setting .merlin.skipverify)" = "true" ] && set -- "$@" -skipVerify
+	case "$_dns" in
+		'') ;;
+		*[!0-9A-Za-z.:\[\]-]*) say "ignoring the custom DNS server: unexpected characters" ;;
+		*) set -- "$@" -dns "$_dns" ;;
+	esac
+	# DDNS_GO_DAEMON=1 makes ddns-go run its loop directly, without probing for a service manager.
+	# 9>&-: ddns-go must not inherit the lock of the request that starts it (see locked).
+	# TZ is unset: the firmware sets it to a POSIX rule (EST5DST,M3.2.0/2,...), which Go does not
+	# read and takes for UTC; without it, ddns-go logs in the zone of /etc/localtime.
+	( unset TZ; DDNS_GO_DAEMON=1 exec nohup "$BIN" "$@" ) >> "$LOG" 2>&1 < /dev/null 9>&- &
+	echo $! > "$PIDFILE"
+	sleep 1
+	daemon_pid >/dev/null || { say "ddns-go exited right after starting; see $LOG"; return 1; }
+}
+
+# ---------------------------------------------------------------- state for the page
+
+ifaces_json() {
+	ip -o addr show scope global 2>/dev/null | awk '{print $2, $3, $4}' | jq -R -s '
+		split("\n") | map(select(length > 0) | split(" ")) | group_by(.[0])
+		| map({name: .[0][0],
+		       ipv4: [.[] | select(.[1] == "inet") | .[2] | split("/")[0]],
+		       ipv6: [.[] | select(.[1] == "inet6") | .[2] | split("/")[0]]})' 2>/dev/null || echo '[]'
+}
+
+wan_ifname() {
+	_w=$(nvram get wan0_pppoe_ifname 2>/dev/null)
+	case "$(nvram get wan0_proto 2>/dev/null)" in pppoe|pptp|l2tp) ;; *) _w= ;; esac
+	[ -n "$_w" ] || _w=$(nvram get wan0_ifname 2>/dev/null)
+	echo "$_w"
+}
+
+ddns_start_owner() {
+	if [ ! -e "$SCRIPTS/ddns-start" ]; then echo none
+	elif grep -q "$MARK" "$SCRIPTS/ddns-start" 2>/dev/null; then echo ours
+	else echo foreign; fi
+}
+
+write_state() {
+	[ -d "$WEB" ] || return 0
+	ensure_settings
+	_req='' _ok=true _err=''
+	if [ -s "$REQ_FILE" ]; then
+		_req=$(sed -n 1p "$REQ_FILE"); _ok=$(sed -n 2p "$REQ_FILE"); _err=$(sed -n 3p "$REQ_FILE")
+	fi
+	_pid=$(daemon_pid) || _pid=
+	_ifs=$(ifaces_json); [ -n "$_ifs" ] || _ifs='[]'
+	_ver=$("$BIN" -v 2>/dev/null | head -n 1)
+	# Go finds no zone database on the router and then writes its log in UTC.
+	_utc=true; [ -e /etc/localtime ] && _utc=false
+	jq -n \
+		--arg stamp "$(date +%s)" --arg req "$_req" --arg ok "$_ok" --arg err "$_err" \
+		--arg pid "$_pid" --arg pkg "$PKG_VERSION" --arg ver "$_ver" --arg wan "$(wan_ifname)" \
+		--arg owner "$(ddns_start_owner)" --arg utc "$_utc" \
+		--arg fw_enable "$(nvram get ddns_enable_x 2>/dev/null)" \
+		--arg fw_server "$(nvram get ddns_server_x 2>/dev/null)" \
+		--arg fw_host "$(nvram get ddns_hostname_x 2>/dev/null)" \
+		--argjson ifs "$_ifs" --slurpfile s "$SETTINGS" '
+		{stamp: ($stamp | tonumber), req: $req, ok: ($ok != "false"), error: $err,
+		 running: ($pid != ""), pid: $pid, version: $pkg, ddns_go_version: $ver,
+		 wan_if: $wan, interfaces: $ifs, ddns_start: $owner, log_utc: ($utc == "true"),
+		 firmware: {enable: $fw_enable, server: $fw_server, hostname: $fw_host},
+		 settings: ($s[0] | '"$JQ_MASK"')}' > "$WEB/state.js.$$" 2>/dev/null \
+		&& mv -f "$WEB/state.js.$$" "$WEB/state.js"
+	rm -f "$WEB/state.js.$$"
+}
+
+record_result() { # <req> <true|false> <message>
+	printf '%s\n%s\n%s\n' "$1" "$2" "$3" > "$REQ_FILE"
+}
+
+# ---------------------------------------------------------------- the page in the web interface
+
+our_pages() {
+	for _t in "$DGM_WWW"/user/user*.title; do
+		[ -f "$_t" ] || continue
+		[ "$(cat "$_t" 2>/dev/null)" = "$TITLE" ] && echo "${_t%.title}"
+	done
+}
+
+menu_without_us() { sed '/ddns-go-merlin:begin/,/ddns-go-merlin:end/d' "$1"; }
+
+remount_menu() { # <new menuTree.js>
+	mv -f "$1" "$MENU_TMP" || return 1
+	umount "$MENU_LIVE" 2>/dev/null
+	mount -o bind "$MENU_TMP" "$MENU_LIVE"
+}
+
+mount_ui() {
+	[ -r "$DGM_HELPER" ] || { say "this firmware has no addon support ($DGM_HELPER is missing)"; return 1; }
+	[ -d "$DGM_WWW/user" ] || { say "this firmware has no $DGM_WWW/user for addon pages"; return 1; }
+	# shellcheck source=/dev/null
+	. "$DGM_HELPER"
+	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
+	am_get_webui_page "$SHARE/page.asp"
+	# shellcheck disable=SC2154 # set by the firmware's helper.sh
+	[ "$am_webui_page" != "none" ] || { say "no free slot for an addon page (all 20 are taken)"; return 1; }
+	cp -f "$SHARE/page.asp" "$DGM_WWW/user/$am_webui_page" || return 1
+	echo "$TITLE" > "$DGM_WWW/user/${am_webui_page%.asp}.title"
+
+	mkdir -p "$WEB"
+	ln -sf "$SHARE/providers.js" "$WEB/providers.js"
+	ln -sf "$SHARE/icon.svg" "$WEB/icon.svg"
+	ln -sf "$SHARE/import.js" "$WEB/import.js"
+	ln -sf "$SHARE/js-yaml.js" "$WEB/js-yaml.js"
+	[ -f "$LOG" ] || : > "$LOG"
+	ln -sf "$LOG" "$WEB/log.js"
+
+	_src="$MENU_LIVE"; [ -f "$MENU_TMP" ] && _src="$MENU_TMP"
+	menu_without_us "$_src" | awk -v page="$am_webui_page" -v title="$TITLE" '
+		{ print }
+		/index: "menu_WAN"/ { inwan = 1 }
+		inwan && /^},[ \t\r]*$/ && !done {
+			print "/* ddns-go-merlin:begin */"
+			print "{"
+			print "menuName: \"" title "<style>.menu_DDNSGo{background:url(/user/ddns-go-merlin/icon.svg) center/26px 26px no-repeat}</style>\","
+			print "index: \"menu_DDNSGo\","
+			print "tab: ["
+			print "{url: \"" page "\", tabName: \"" title "\"},"
+			print "{url: \"NULL\", tabName: \"__INHERIT__\"}"
+			print "]"
+			print "},"
+			print "/* ddns-go-merlin:end */"
+			inwan = 0; done = 1
+		}' > "$MENU_TMP.dgm.$$"
+	if ! grep -q "ddns-go-merlin:begin" "$MENU_TMP.dgm.$$"; then
+		rm -f "$MENU_TMP.dgm.$$"
+		say "could not find the WAN entry in the menu; the page is at /$am_webui_page without a menu entry"
+		return 1
+	fi
+	remount_menu "$MENU_TMP.dgm.$$" || { say "could not mount the menu"; return 1; }
+	write_state
+}
+
+unmount_ui() {
+	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
+	rm -rf "$WEB"
+	if [ -f "$MENU_TMP" ] && grep -q "ddns-go-merlin:begin" "$MENU_TMP"; then
+		menu_without_us "$MENU_TMP" > "$MENU_TMP.dgm.$$" && remount_menu "$MENU_TMP.dgm.$$"
+	fi
+	return 0
+}
+
+# ---------------------------------------------------------------- hooks in /jffs/scripts
+
+install_event_hook() {
+	_f="$SCRIPTS/service-event"
+	mkdir -p "$SCRIPTS"
+	[ -f "$_f" ] || { printf '#!/bin/sh\n' > "$_f"; }
+	chmod 755 "$_f"
+	grep -q "$MARK" "$_f" && return 0
+	# A file whose last line has no newline would otherwise swallow ours.
+	[ -z "$(tail -c 1 "$_f")" ] || echo >> "$_f"
+	echo "case \"\$2\" in ddnsgomerlin*) [ -x $SELF ] && $SELF service-event \"\$1\" \"\$2\" ;; esac $MARK" >> "$_f"
+}
+
+remove_event_hook() {
+	[ -f "$SCRIPTS/service-event" ] && sed -i "/$MARK\$/d" "$SCRIPTS/service-event"
+	return 0
+}
+
+# With firmware_ddns on (the default) and ddns-go enabled, /jffs/scripts/ddns-start is ours, and the
+# firmware's custom DDNS follows ddns-go. A script that was there before is kept beside it and put
+# back when either goes off: until ddns-go is set up, the router's DDNS stays as it was.
+sync_ddns_start() {
+	_f="$SCRIPTS/ddns-start"; _bak="$_f.before-ddns-go-merlin"
+	if [ "$(setting '.merlin.firmware_ddns and .merlin.enabled')" = "true" ]; then
+		[ "$(ddns_start_owner)" = "ours" ] && return 0
+		mkdir -p "$SCRIPTS"
+		[ -e "$_f" ] && { [ -e "$_bak" ] || mv -f "$_f" "$_bak"; }
+		cat > "$_f" <<EOF
+#!/bin/sh
+$MARK
+# Reports to the firmware whether ddns-go, which keeps the DNS records up to date, is running.
+[ -x $SELF ] && exec $SELF ddns-start "\$@"
+/sbin/ddns_custom_updated 0
+EOF
+		chmod 755 "$_f"
+	else
+		[ "$(ddns_start_owner)" = "ours" ] || return 0
+		rm -f "$_f"
+		[ -e "$_bak" ] && mv -f "$_bak" "$_f"
+	fi
+	return 0
+}
+
+cron_on() { cru a ddnsgomerlin_state "* * * * * $SELF state" 2>/dev/null; return 0; }
+cron_off() { cru d ddnsgomerlin_state 2>/dev/null; return 0; }
+
+# ---------------------------------------------------------------- requests from the page
+
+b64url_decode() {
+	_d=$(printf '%s' "$1" | tr '_-' '/+')
+	case $(( ${#_d} % 4 )) in 2) _d="$_d==" ;; 3) _d="$_d=" ;; esac
+	printf '%s' "$_d" | openssl base64 -d -A 2>/dev/null
+}
+
+custom_get() { grep -E "^$1 " "$CUSTOM" 2>/dev/null | cut -f2- -d ' '; }
+
+save_from_page() {
+	_req=$(custom_get ddnsgo_req)
+	[ -n "$_req" ] || return 0
+	[ "$_req" = "$(sed -n 1p "$REQ_FILE" 2>/dev/null)" ] && return 0
+	_data='' _i=0
+	while :; do
+		_part=$(custom_get "ddnsgo_d$_i")
+		[ -n "$_part" ] || break
+		_data="$_data$_part"; _i=$((_i + 1))
+	done
+	sed -i '/^ddnsgo_d[0-9]* /d' "$CUSTOM" 2>/dev/null
+	ensure_settings
+	_new="$SETTINGS.new.$$"
+	if ! ( umask 077; b64url_decode "$_data" | jq --slurpfile old "$SETTINGS" "$JQ_MERGE" > "$_new" 2>/dev/null ) \
+		|| [ ! -s "$_new" ]; then
+		rm -f "$_new"
+		record_result "$_req" false notSaved # a key of the page's texts, as below
+		return 1
+	fi
+	mv -f "$_new" "$SETTINGS"
+	sync_ddns_start
+	stop_daemon
+	if start_daemon; then record_result "$_req" true ""
+	else record_result "$_req" false notStarted; fi
+}
+
+service_event() { # <event> <target>
+	[ "$1" = "start" ] || return 0
+	case "$2" in
+		ddnsgomerlinsave) save_from_page ;;
+		ddnsgomerlinrestart) stop_daemon; start_daemon ;;
+		ddnsgomerlinclearlog) : > "$LOG" ;;
+		ddnsgomerlinrefresh) ;;
+		*) return 0 ;;
+	esac
+	write_state
+}
+
+# ---------------------------------------------------------------- commands
+
+locked() { # runs "$@" holding the lock, so that two requests never rewrite the same files at once
+	if [ -x /usr/bin/flock ] || which flock >/dev/null 2>&1; then
+		( flock 9; "$@" ) 9> "$LOCK"
+	else "$@"; fi
+}
+
+case "$1" in
+	boot)
+		ensure_settings
+		install_event_hook
+		sync_ddns_start
+		mount_ui
+		cron_on
+		start_daemon
+		write_state
+		;;
+	shutdown)
+		cron_off
+		stop_daemon
+		unmount_ui
+		;;
+	start) start_daemon; write_state ;;
+	stop) stop_daemon; write_state ;;
+	restart) stop_daemon; start_daemon; write_state ;;
+	status)
+		if _p=$(daemon_pid); then echo "ddns-go is running (pid $_p)"; else echo "ddns-go is not running"; exit 1; fi
+		;;
+	state) trim_log; write_state ;;
+	service-event) locked service_event "$2" "$3" ;;
+	ddns-start)
+		if daemon_pid >/dev/null; then /sbin/ddns_custom_updated 1; else /sbin/ddns_custom_updated 0; fi
+		;;
+	uninstall)
+		cron_off
+		stop_daemon
+		unmount_ui
+		remove_event_hook
+		_f="$SCRIPTS/ddns-start"
+		if [ "$(ddns_start_owner)" = "ours" ]; then
+			rm -f "$_f"
+			[ -e "$_f.before-ddns-go-merlin" ] && mv -f "$_f.before-ddns-go-merlin" "$_f"
+		fi
+		sed -i '/^ddnsgo_/d' "$CUSTOM" 2>/dev/null
+		rm -f "$REQ_FILE" "$LOCK" "$CFG"
+		;;
+	*)
+		sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+		exit 2
+		;;
+esac

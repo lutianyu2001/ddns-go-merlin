@@ -1,0 +1,9 @@
+Package: ddns-go-merlin
+Version: @PKG_VERSION@
+Architecture: @ARCH@
+Section: net
+Priority: optional
+License: Apache-2.0 AND MIT AND BSD-3-Clause AND Zlib
+Installed-Size: @INSTALLED_SIZE@
+Description: ddns-go for Asuswrt-Merlin, managed from a page in the router's own web interface.
+ Carries ddns-go @DDNS_GO_VERSION@ unchanged. ddns-go listens on no port.
