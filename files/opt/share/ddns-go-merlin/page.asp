@@ -56,8 +56,19 @@ textarea.dgm-wide { font-family: Lucida Console, Consolas, monospace; resize: ve
 	border: 1px solid #222; color: #d6e2e6; font: 12px/1.45 Lucida Console, Consolas, monospace;
 	white-space: pre-wrap; word-break: break-all; }
 .dgm-row-off { display: none; }
+#dgm_ask { width: 440px; max-width: 90vw; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid #222;
+	border-radius: 6px; background: #4D595D; color: #fff; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,.5);
+	opacity: 0; transform: translateY(-8px); transition: opacity .25s ease, transform .25s cubic-bezier(.4,0,.2,1); }
+#dgm_ask::backdrop { background: rgba(0,0,0,.55); opacity: 0; transition: opacity .25s ease; }
+#dgm_ask.in, #dgm_ask.in::backdrop { opacity: 1; transform: none; }
+#dgm_ask h3 { margin: 0 0 10px; font-size: 15px; }
+#dgm_ask ul { max-height: 220px; overflow: auto; margin: 10px 0 16px; padding: 4px 10px; list-style: none; background: #21282a; }
+#dgm_ask li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 5px 0; word-break: break-all; }
+#dgm_ask li span { flex: none; color: #b9c7cb; }
+#dgm_ask div { text-align: right; }
+#dgm_ask .dgm-danger { background: #b3261e; }
 @media (prefers-reduced-motion: reduce) {
-	.dgm-fold, .dgm-chip, #dgm_conf, .dgm-eye, .dgm-eye .slash { transition: none; }
+	.dgm-fold, .dgm-chip, #dgm_conf, .dgm-eye, .dgm-eye .slash, #dgm_ask, #dgm_ask::backdrop { transition: none; }
 	#dgm_conf.swap > div { animation: none; } }
 </style>
 <script type="text/javascript" src="/js/jquery.js"></script>
@@ -88,6 +99,14 @@ var TEXT = {
 	unknown: ["正在读取", "Loading"],
 	version: ["版本", "Version"],
 	updateNow: ["更新域名解析", "Update DNS"],
+	removeDns: ["移除域名解析", "Remove DNS"],
+	removeAsk: ["将从 {p} 删除以下域名解析，并关闭 ddns-go", "These records will be deleted from {p}, and ddns-go switched off"],
+	removeYes: ["移除", "Remove"],
+	cancel: ["取消", "Cancel"],
+	removing: ["正在移除域名解析…", "Removing the DNS records…"],
+	removed: ["域名解析已移除，ddns-go 已关闭", "DNS records removed. ddns-go is off"],
+	removeFailed: ["移除失败，请查看日志", "Removing failed. See the log"],
+	removeNot: ["暂不支持 {p}", "Not available for {p}"],
 	general: ["基本设置", "General"],
 	enable: ["启用 ddns-go", "Enable ddns-go"],
 	interval: ["检查间隔（秒）", "Check interval (seconds)"],
@@ -333,6 +352,81 @@ function save() {
 		takeState(s);
 		if (s.ok) { notice("ok", t("saved")); notice.timer = setTimeout(clearNotice, 4000); }
 		else { notice("err", TEXT[s.error] ? t(s.error) : s.error); }
+		refreshLog();
+	}).catch(function (e) {
+		notice("err", e.message === "timeout" ? t("timeout") : t("postFailed") + e.message);
+	}).then(function () { busy = false; setButtons(); });
+}
+
+// ---------------------------------------------------------------- removing the DNS records
+
+// What the saved settings make ddns-go keep, as {providers, names: [{name, types}]}. The backend works
+// from the saved settings too, so edits not applied yet count for nothing here.
+function savedRecords() {
+	var out = { providers: [], names: [] }, byName = {};
+	(state ? state.settings.ddns.dnsconf : []).forEach(function (c) {
+		[["ipv4", "IPv4"], ["ipv6", "IPv6"]].forEach(function (f) {
+			if (!c[f[0]].enable) { return; }
+			c[f[0]].domains.forEach(function (d) {
+				// "sub:root?option=..." names sub.root.
+				var name = d.split("?")[0].trim().split(":").filter(Boolean).join(".");
+				if (!name) { return; }
+				if (out.providers.indexOf(c.dns.name) < 0) { out.providers.push(c.dns.name); }
+				if (!byName["_" + name]) { out.names.push(byName["_" + name] = { name: name, types: [] }); }
+				if (byName["_" + name].types.indexOf(f[1]) < 0) { byName["_" + name].types.push(f[1]); }
+			});
+		});
+	});
+	return out;
+}
+function providerNames(keys) {
+	return keys.map(function (k) { return providerText((provider(k) || {}).name) || k; }).join(ZH ? "、" : ", ");
+}
+function notRemovable() {
+	var can = (state && state.removable) || [];
+	return savedRecords().providers.filter(function (p) { return can.indexOf(p) < 0; });
+}
+
+function closeAsk() {
+	var box = $id("dgm_ask");
+	if (!box.open || !box.classList.contains("in")) { return; }
+	box.classList.remove("in");
+	setTimeout(function () { box.close(); }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250);
+}
+function askRemove() {
+	var box = $id("dgm_ask"), list = savedRecords();
+	if (busy || box.open) { return; }
+	$id("dgm_ask_text").textContent = t("removeAsk", { p: providerNames(list.providers) });
+	var ul = $id("dgm_ask_list");
+	ul.innerHTML = "";
+	list.names.forEach(function (n) {
+		ul.appendChild(el("li", {}, [el("b", { text: n.name }), el("span", { text: n.types.join(ZH ? "、" : ", ") })]));
+	});
+	box.showModal();
+	$id("dgm_ask_no").focus();
+	void box.offsetHeight;
+	box.classList.add("in");
+}
+
+function removeRecords() {
+	closeAsk();
+	if (busy) { return; }
+	busy = true; setButtons();
+	notice("", t("removing"));
+	var req = newId();
+	freshCustomSettings().then(function (custom) {
+		Object.keys(custom).forEach(function (k) { if (/^ddnsgo_/.test(k)) { delete custom[k]; } });
+		custom.ddnsgo_req = req;
+		return post("remove", custom);
+	}).then(function () {
+		return waitFor(function (s) { return s.req === req; }, 180);
+	}).then(function (s) {
+		takeState(s);
+		if (s.ok) {
+			// Edits not applied yet stay on the page, but applying them must not start ddns-go again.
+			if (dirty) { model.merlin.enabled = false; $id("dgm_enabled").checked = false; saveDraft(); }
+			notice("ok", t("removed")); notice.timer = setTimeout(clearNotice, 4000);
+		} else { notice("err", TEXT[s.error] ? t(s.error) : s.error); }
 		refreshLog();
 	}).catch(function (e) {
 		notice("err", e.message === "timeout" ? t("timeout") : t("postFailed") + e.message);
@@ -752,6 +846,9 @@ function validate() {
 function setButtons() {
 	$id("dgm_apply").disabled = busy;
 	$id("dgm_update").disabled = busy || !(state && state.running);
+	var cannot = notRemovable();
+	$id("dgm_remove").disabled = busy || cannot.length > 0 || !savedRecords().names.length;
+	$id("dgm_remove").title = cannot.length ? t("removeNot", { p: providerNames(cannot) }) : "";
 	$id("dgm_clear").disabled = busy;
 	$id("dgm_dirty").style.visibility = dirty ? "visible" : "hidden";
 }
@@ -819,6 +916,10 @@ window.dgmInitial = function () {
 	fillTexts();
 	$id("dgm_apply").onclick = save;
 	$id("dgm_update").onclick = function () { simpleAction("restart"); };
+	$id("dgm_remove").onclick = askRemove;
+	$id("dgm_ask_no").onclick = closeAsk;
+	$id("dgm_ask_yes").onclick = removeRecords;
+	$id("dgm_ask").oncancel = function (e) { e.preventDefault(); closeAsk(); };
 	$id("dgm_clear").onclick = function () { lastLog = null; simpleAction("clearlog"); };
 	$id("dgm_conf_add").onclick = addConf;
 	$id("dgm_conf_rename").onclick = startRename;
@@ -917,6 +1018,7 @@ window.dgmInitial = function () {
 <td>
 <span id="dgm_chip" class="dgm-chip off" data-t="unknown"></span>
 <input type="button" id="dgm_update" class="button_gen" style="margin-left:14px" data-t="updateNow" value="" disabled="disabled" />
+<input type="button" id="dgm_remove" class="button_gen" style="margin-left:6px" data-t="removeDns" value="" disabled="disabled" />
 </td>
 </tr>
 <tr>
@@ -1017,5 +1119,14 @@ window.dgmInitial = function () {
 </table>
 </form>
 <div id="footer"></div>
+<dialog id="dgm_ask" aria-labelledby="dgm_ask_title">
+<h3 id="dgm_ask_title" data-t="removeDns"></h3>
+<span id="dgm_ask_text"></span>
+<ul id="dgm_ask_list"></ul>
+<div>
+<input type="button" id="dgm_ask_no" class="button_gen" data-t="cancel" value="" />
+<input type="button" id="dgm_ask_yes" class="button_gen dgm-danger" style="margin-left:6px" data-t="removeYes" value="" />
+</div>
+</dialog>
 </body>
 </html>

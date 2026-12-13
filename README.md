@@ -36,6 +36,7 @@ page, so it listens on no port. The settings are in the router's left menu, belo
 - Several configurations side by side, for domains at different providers or accounts
 - The 28 DNS providers of ddns-go 6.18.1, a callback URL for others, and webhook notifications
 - Import of a ddns-go configuration from a file or the clipboard
+- Removal of the DNS records and switching ddns-go off in one step, for Cloudflare
 - ddns-go's status and log on the same page
 - The firmware's own DDNS status follows ddns-go
 - A page in Chinese or English, after the router's language
@@ -94,6 +95,21 @@ Open **DDNS-Go** in the router's left menu.
 
 **Update DNS** restarts ddns-go, which compares the addresses and updates the records at once.
 
+### Removing the DNS Records
+
+**Remove DNS** lists the domains of the saved configurations and asks for confirmation. It then deletes their records
+at the provider, turns **Enable ddns-go** off and saves that. The other settings stay, so ddns-go creates the records
+again once it is enabled.
+
+- It works with Cloudflare. The button is off while a saved configuration uses another provider.
+- ddns-go does not mark its records. All A records of the domains under **IPv4** and all AAAA records of those under
+  **IPv6** are deleted, also ones made by hand, unless the domain carries `?comment=`. Records of other types or names
+  stay.
+- When a record cannot be deleted, ddns-go stays enabled, starts again and creates the records already deleted. The
+  log gives the reason.
+
+`/opt/sbin/ddns-go-merlin records` lists the records that would be deleted and changes nothing.
+
 ### Configurations
 
 Domains at another provider, or another account, go into a configuration of their own. Press **Add** beside
@@ -144,6 +160,7 @@ ddns-go is disabled or the package is removed.
 | `/opt/sbin/ddns-go-merlin start` | Start ddns-go, when it is enabled on the page |
 | `/opt/sbin/ddns-go-merlin stop` | Stop ddns-go |
 | `/opt/sbin/ddns-go-merlin restart` | Restart ddns-go |
+| `/opt/sbin/ddns-go-merlin records` | List the DNS records ddns-go keeps at Cloudflare |
 | `/opt/etc/init.d/S99ddns-go-merlin restart` | Mount the page again and restart ddns-go |
 
 Run the last one when the page says that the router did not respond. If it still does, the settings may be too large

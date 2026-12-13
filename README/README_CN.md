@@ -33,6 +33,7 @@ ddns-go 会在公网 IP 变化时自动更新域名解析。在路由器上运�
 - 可以同时使用多份配置，适合域名分属不同服务商或不同账号的情况
 - 支持 ddns-go 6.18.1 的 28 家 DNS 服务商，其他服务商可以用 Callback，还支持 Webhook 通知
 - 可以从文件或剪贴板导入 ddns-go 的配置
+- 可以一次移除域名解析并关闭 ddns-go，支持 Cloudflare
 - 在同一个页面查看 ddns-go 的运行状态和日志
 - 路由器自带的 DDNS 状态与 ddns-go 同步
 - 页面有中文和英文，跟随路由器的语言设置
@@ -88,6 +89,16 @@ ssh <ROUTER> opkg remove ddns-go-merlin
 
 点击 **更新域名解析** 会重启 ddns-go，让它马上比对 IP 并更新解析记录。
 
+### 移除域名解析
+
+点击 **移除域名解析** 后，页面会列出已保存的配置中的域名，请你确认。确认后会在服务商处删除这些域名的解析记录，关闭 **启用 ddns-go** 并自动保存。其他设置会保留，重新启用后 ddns-go 会再次创建这些记录。
+
+- 目前支持 Cloudflare。已保存的配置中有其他服务商时，按钮不可用。
+- ddns-go 不会给自己的记录做标记，所以 **IPv4** 中域名的全部 A 记录和 **IPv6** 中域名的全部 AAAA 记录都会删除，包括手动添加的。域名带有 `?comment=` 时，只删除备注相符的记录。其他类型和其他域名的记录不受影响。
+- 有记录无法删除时，ddns-go 会保持启用并重新启动，已经删除的记录也会重新创建。原因可以在日志中查看。
+
+运行 `/opt/sbin/ddns-go-merlin records` 可以查看将要删除的记录，不会做任何修改。
+
 ### 多份配置
 
 域名在另一家服务商或另一个账号下时，需要单独建一份配置。点击 **配置切换** 旁的 **添加** 新建配置，在列表中切换。保存时会自动去掉没有填写任何内容的配置。
@@ -123,6 +134,7 @@ Asuswrt-Merlin 的其他功能会用到自带 DDNS 中的主机名，例如生�
 | `/opt/sbin/ddns-go-merlin start` | 启动 ddns-go，需要先在页面上启用 |
 | `/opt/sbin/ddns-go-merlin stop` | 停止 ddns-go |
 | `/opt/sbin/ddns-go-merlin restart` | 重启 ddns-go |
+| `/opt/sbin/ddns-go-merlin records` | 列出 ddns-go 在 Cloudflare 上维护的解析记录 |
 | `/opt/etc/init.d/S99ddns-go-merlin restart` | 重新挂载页面并重启 ddns-go |
 
 页面提示路由器没有响应时，请运行最后一条命令。如果仍然没有响应，可能是设置内容超出了路由器网页服务器的限制，请删除不需要的配置。

@@ -6,6 +6,7 @@
 #   shutdown             stop ddns-go and take the page off the web interface (S99ddns-go-merlin stop)
 #   start | stop | restart   the ddns-go process alone
 #   status               print whether ddns-go runs
+#   records              list the DNS records ddns-go keeps at the provider (Cloudflare only)
 #   state                rewrite the state file the page reads (run every minute by cron)
 #   service-event <event> <target>   called from /jffs/scripts/service-event for the page's requests
 #   ddns-start [<ip>]    called from /jffs/scripts/ddns-start: tells the firmware whether DDNS is up
@@ -108,6 +109,55 @@ JQ_MASK='.ddns.dnsconf |= map(if .dns.name == "callback" then .hassecret = false
 	else .hassecret = (.dns.secret != "") | .dns.secret = "" end)'
 
 JQ_DDNSGO='.ddns | .dnsconf |= map(del(.merlinid)) | . + {user: {username: "", password: ""}, notallowwanaccess: true}'
+
+# Providers whose records the page can remove (see remove_records).
+REMOVABLE='["cloudflare"]'
+
+# ascii: a domain name as DNS carries it, with "xn--" in place of other scripts.
+JQ_ASCII='
+def digit: if . < 26 then . + 97 else . + 22 end;
+def adapt($d; $n; $first):
+	{d: ($d / (if $first then 700 else 2 end) | floor), k: 0} | .d += (.d / $n | floor)
+	| until(.d <= 455; .d = (.d / 35 | floor) | .k += 36)
+	| .k + (36 * .d / (.d + 38) | floor);
+def punycode: # RFC 3492
+	explode as $in | [$in[] | select(. < 128)] as $basic | ($basic | length) as $b
+	| {n: 128, d: 0, bias: 72, h: $b, out: ($basic + (if $b > 0 then [45] else [] end))}
+	| until(.h >= ($in | length);
+		. as $s | ([$in[] | select(. >= $s.n)] | min) as $m
+		| .d += ($m - .n) * (.h + 1) | .n = $m
+		| reduce $in[] as $c (.;
+			if $c < .n then .d += 1
+			elif $c == .n then
+				.q = .d | .k = 36 | .more = true
+				| until(.more | not;
+					(if .k <= .bias then 1 elif .k >= .bias + 26 then 26 else .k - .bias end) as $t
+					| if .q < $t then .out += [.q | digit] | .more = false
+					else .out += [$t + ((.q - $t) % (36 - $t)) | digit]
+						| .q = ((.q - $t) / (36 - $t) | floor) | .k += 36 end)
+				| .bias = adapt(.d; .h + 1; .h == $b) | .d = 0 | .h += 1
+			else . end)
+		| .d += 1 | .n += 1)
+	| .out | implode;
+def ascii: split(".") | map(if all(explode[]; . < 128) then ascii_downcase else "xn--" + punycode end) | join(".");
+'
+
+# One line for each record the saved settings make ddns-go keep:
+#   <configuration's index> <provider> <type> <name> <comment filter> <zones it may be in>...
+# The names are read as ddns-go reads them: "sub:root" sets the root domain, "?comment=..." narrows the
+# records down. ddns-go finds any other root domain in the Public Suffix List. Here the shortest ending that is a
+# zone of the account is taken, which is the same one, since a public suffix is nobody's zone.
+JQ_RECORDS="$JQ_ASCII"'
+.ddns.dnsconf | to_entries[] | .key as $i | .value as $c
+| (["A", $c.ipv4], ["AAAA", $c.ipv6]) | .[0] as $type | .[1] | select(.enable) | .domains[]
+| gsub("^\\s+|\\s+$"; "") | select(length > 0) | split("?") as $q | ($q[0] | split(":")) as $p
+| (if ($p | length) > 1 then [$p[1], ($p | map(select(length > 0)) | join("."))] else [null, $p[0]] end) as [$root, $name]
+| [$i, $c.dns.name, $type, ($name | ascii),
+	([($q[1] // "") | split("&")[] | select(startswith("comment="))][0] // "" | ltrimstr("comment=")
+		| gsub("\\+"; " ") | @uri | gsub("%25(?<h>[0-9A-Fa-f]{2})"; "%" + .h) | if . == "" then "-" else . end),
+	(if $root then $root | ascii
+	else ($name | ascii | split(".")) as $l | range(2; ($l | length) + 1) | $l[-.:] | join(".") end)]
+| join(" ")'
 
 ensure_settings() {
 	mkdir -p "$CONF_DIR" "$(dirname "$LOG")" "$(dirname "$PIDFILE")"
@@ -218,11 +268,12 @@ write_state() {
 		--arg owner "$(ddns_start_owner)" --arg utc "$_utc" \
 		--arg fw_enable "$(nvram get ddns_enable_x 2>/dev/null)" \
 		--arg fw_server "$(nvram get ddns_server_x 2>/dev/null)" \
-		--arg fw_host "$(nvram get ddns_hostname_x 2>/dev/null)" \
+		--arg fw_host "$(nvram get ddns_hostname_x 2>/dev/null)" --argjson removable "$REMOVABLE" \
 		--argjson ifs "$_ifs" --slurpfile s "$SETTINGS" '
 		{stamp: ($stamp | tonumber), req: $req, ok: ($ok != "false"), error: $err,
 		 running: ($pid != ""), pid: $pid, version: $pkg, ddns_go_version: $ver,
 		 wan_if: $wan, interfaces: $ifs, ddns_start: $owner, log_utc: ($utc == "true"),
+		 removable: $removable,
 		 firmware: {enable: $fw_enable, server: $fw_server, hostname: $fw_host},
 		 settings: ($s[0] | '"$JQ_MASK"')}' > "$WEB/state.js.$$" 2>/dev/null \
 		&& mv -f "$WEB/state.js.$$" "$WEB/state.js"
@@ -387,10 +438,107 @@ save_from_page() {
 	else record_result "$_req" false notStarted; fi
 }
 
+# ---------------------------------------------------------------- removing the DNS records
+
+log_line() { # <Chinese> <English>: a line in ddns-go's log, in its format and language
+	[ "$(setting .ddns.lang)" = "en" ] && shift
+	if [ -e /etc/localtime ]; then _now=$(date '+%Y/%m/%d %H:%M:%S'); else _now=$(date -u '+%Y/%m/%d %H:%M:%S'); fi
+	echo "$_now $1" >> "$LOG"
+}
+
+cloudflare() { # <configuration's index> <method> <path>: prints the answer; fails, saying why in the log, on an error
+	_method=$2 _path=$3
+	_token=$(setting ".ddns.dnsconf[$1].dns.secret")
+	_via=$(setting ".ddns.dnsconf[$1].httpinterface")
+	set -- -sS -m 20 -X "$_method" -H @-
+	[ -z "$_via" ] || set -- "$@" --interface "$_via"
+	[ "$(setting .merlin.skipverify)" != "true" ] || set -- "$@" -k
+	# The token goes through standard input: on the command line every process could read it.
+	_answer=$(curl "$@" "https://api.cloudflare.com/client/v4$_path" 2>&1 <<EOF
+Authorization: Bearer $_token
+EOF
+	)
+	# A record that is gone already (81044) needs no deleting.
+	if printf '%s' "$_answer" | jq -e --arg m "$_method" '(.success != false and .result != null)
+		or ($m == "DELETE" and any(.errors[]?; .code == 81044))' >/dev/null 2>&1; then printf '%s\n' "$_answer"; return 0; fi
+	_why=$(printf '%s' "$_answer" | jq -r '[.errors[].message] | join(", ")' 2>/dev/null)
+	_why=${_why:-$(printf '%s' "$_answer" | head -n 1 | cut -c 1-200)}
+	log_line "Cloudflare 请求失败! 异常信息: $_why" "The request to Cloudflare failed! Exception: $_why"
+	return 1
+}
+
+# Prints "<configuration's index> <zone id> <record id> <type> <name> <content>" for every record at the provider
+# that ddns-go keeps, found by the same query ddns-go updates them with.
+find_records() {
+	_want="$DGM_TMP/ddns-go-merlin.want"
+	jq -r "$JQ_RECORDS" "$SETTINGS" > "$_want.all" 2>/dev/null || {
+		log_line "读取域名失败!" "Failed to read the domains!"; return 1; }
+	awk '{k = $1; for (i = 2; i <= 5; i++) k = k " " $i
+		if (k in z) z[k] = z[k] " " $6; else { z[k] = $6; o[++n] = k }}
+		END {for (i = 1; i <= n; i++) print o[i], z[o[i]]}' "$_want.all" > "$_want" || return 1
+	while read -r _i _provider _type _name _comment _zones; do
+		[ "$_provider" = cloudflare ] || { log_line "不支持移除 $_provider 的域名解析" "Cannot remove records at $_provider"; return 1; }
+		_zone=
+		for _z in $_zones; do
+			_got=$(cloudflare "$_i" GET "/zones?status=active&name=$(printf '%s' "$_z" | jq -sRr @uri)") || return 1
+			_zone=$(printf '%s' "$_got" | jq -r '.result[0].id // ""')
+			[ -z "$_zone" ] || break
+		done
+		[ -n "$_zone" ] || { log_line "在DNS服务商中未找到根域名: $_name" "Root domain not found at the DNS provider: $_name"; return 1; }
+		_query="type=$_type&per_page=50&name=$(printf '%s' "$_name" | jq -sRr @uri)"
+		[ "$_comment" = - ] || _query="$_query&comment=$_comment"
+		_got=$(cloudflare "$_i" GET "/zones/$_zone/dns_records?$_query") || return 1
+		# Only what was asked for is ever deleted: an answer with any other record stops everything.
+		printf '%s' "$_got" | jq -r --arg i "$_i" --arg z "$_zone" --arg t "$_type" --arg n "$_name" "$JQ_ASCII"'
+			.result[] | if .type == $t and (.name | ascii) == $n then [$i, $z, .id, $t, $n, .content] | join(" ")
+			else error("not asked for") end' 2>/dev/null || {
+			log_line "DNS服务商返回了其他域名的记录: $_name" "The DNS provider returned records of other domains: $_name"; return 1; }
+	done < "$_want"
+}
+
+list_records() {
+	find_records > "$DGM_TMP/ddns-go-merlin.found" || { tail -n 1 "$LOG" >&2; return 1; }
+	sort -u -k 3,3 "$DGM_TMP/ddns-go-merlin.found" | cut -d ' ' -f 4-
+	rm -f "$DGM_TMP"/ddns-go-merlin.want* "$DGM_TMP"/ddns-go-merlin.found*
+}
+
+# Deletes every record find_records prints. Fails when one is left.
+remove_records() {
+	_found="$DGM_TMP/ddns-go-merlin.found"
+	find_records > "$_found.all" || return 1
+	sort -u -k 3,3 "$_found.all" > "$_found"
+	while read -r _i _zone _id _type _name _content; do
+		cloudflare "$_i" DELETE "/zones/$_zone/dns_records/$_id" >/dev/null || {
+			log_line "移除域名解析 $_name 失败!" "Failed to remove domain $_name!"; return 1; }
+		log_line "移除域名解析 $_name 成功! IP: $_content" "Removed domain $_name successfully! IP: $_content"
+	done < "$_found"
+}
+
+# The page's request to remove the records and switch ddns-go off. ddns-go is stopped first, or it would write them
+# again. When anything fails it starts again as before, and puts back what was already removed.
+remove_from_page() {
+	_request=$(custom_get ddnsgo_req)
+	[ -n "$_request" ] || return 0
+	[ "$_request" = "$(sed -n 1p "$REQ_FILE" 2>/dev/null)" ] && return 0
+	ensure_settings
+	stop_daemon
+	if remove_records && ( umask 077; jq '.merlin.enabled = false' "$SETTINGS" > "$SETTINGS.new" ) \
+		&& [ -s "$SETTINGS.new" ] && mv -f "$SETTINGS.new" "$SETTINGS"; then
+		sync_ddns_start
+		record_result "$_request" true ""
+	else
+		rm -f "$SETTINGS.new"
+		start_daemon
+		record_result "$_request" false removeFailed
+	fi
+	rm -f "$DGM_TMP"/ddns-go-merlin.want* "$DGM_TMP"/ddns-go-merlin.found*
+}
+
 service_event() { # <event> <target>
 	[ "$1" = "start" ] || return 0
 	case "$2" in
 		ddnsgomerlinsave) save_from_page ;;
+		ddnsgomerlinremove) remove_from_page ;;
 		ddnsgomerlinrestart) stop_daemon; start_daemon ;;
 		ddnsgomerlinclearlog) : > "$LOG" ;;
 		ddnsgomerlinrefresh) ;;
@@ -428,6 +576,10 @@ case "$1" in
 	status)
 		if _p=$(daemon_pid); then echo "ddns-go is running (pid $_p)"; else echo "ddns-go is not running"; exit 1; fi
 		;;
+	records)
+		ensure_settings
+		locked list_records
+		;;
 	state) trim_log; write_state ;;
 	service-event) locked service_event "$2" "$3" ;;
 	ddns-start)
@@ -447,7 +599,7 @@ case "$1" in
 		rm -f "$REQ_FILE" "$LOCK" "$CFG"
 		;;
 	*)
-		sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
 		exit 2
 		;;
 esac
