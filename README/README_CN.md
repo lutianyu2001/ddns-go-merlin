@@ -63,9 +63,10 @@ opkg upgrade ddns-go-merlin
 
 ```bash
 opkg remove ddns-go-merlin
+sed -i '/ddns-go-merlin/d' /opt/etc/opkg.conf
 ```
 
-设置会保留在 `/opt/etc/ddns-go-merlin/` 中。
+`/opt/etc/ddns-go-merlin/` 中的设置会一并删除。
 
 ### 从源码构建
 

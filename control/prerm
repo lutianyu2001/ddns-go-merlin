@@ -1,3 +1,4 @@
 #!/bin/sh
-[ -x /opt/sbin/ddns-go-merlin ] && /opt/sbin/ddns-go-merlin uninstall
+# opkg passes "upgrade <version>" or "remove"; a reinstall (--force-reinstall) is a removal too.
+[ -x /opt/sbin/ddns-go-merlin ] && /opt/sbin/ddns-go-merlin uninstall "$1"
 exit 0

@@ -63,9 +63,10 @@ Uninstall:
 
 ```bash
 opkg remove ddns-go-merlin
+sed -i '/ddns-go-merlin/d' /opt/etc/opkg.conf
 ```
 
-The settings are kept in `/opt/etc/ddns-go-merlin/`.
+This also deletes the settings in `/opt/etc/ddns-go-merlin/`.
 
 ### Building from Source
 

@@ -59,6 +59,8 @@ return menuTree;
 });
 MENU
 
+cp "$t/www/require/modules/menuTree.js" "$t/menuTree.firmware"
+
 cat > "$t/helper.sh" <<'HELPER'
 am_get_webui_page() {
 	am_webui_page="none"
@@ -72,14 +74,15 @@ HELPER
 echo other > "$t/www/user/user1.asp"   # another addon holds the first slot
 
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
-stub nvram 'case "$2" in wan0_ifname) echo eth0 ;; wan0_proto) echo dhcp ;; ddns_enable_x) echo 1 ;; ddns_server_x) echo CUSTOM ;; ddns_hostname_x) echo host.example.com ;; esac'
+stub nvram 'case "$2" in wan0_ifname) echo eth0 ;; wan0_proto) echo dhcp ;; ddns_enable_x) echo 1 ;; ddns_server_x) cat $DGM_TMP/../ddns_server ;; ddns_hostname_x) echo host.example.com ;; esac'
 export CLOUDFLARE="$t/cloudflare.json"
 stub curl "exec node '$root/tests/cloudflare.js' \"\$@\""
 echo '{"token": "none", "zones": {}, "records": []}' > "$CLOUDFLARE"
 stub cru "echo \"\$@\" >> $t/cru.log"
 stub logger 'exit 0'
-stub umount 'exit 0'
-stub mount 'cp "$3" "$4"'
+echo CUSTOM > "$t/ddns_server"
+stub umount '[ -f "$1.firmware" ] && mv "$1.firmware" "$1"'
+stub mount '[ -f "$4.firmware" ] || cp "$4" "$4.firmware"; cp "$3" "$4"'
 stub ddns_custom_updated "echo \"\$1\" > $t/ddns_custom_updated"
 chmod +x "$t/opt/sbin/ddns-go-merlin" "$t/opt/lib/ddns-go-merlin/ddns-go"
 sed -i "s#/sbin/ddns_custom_updated#ddns_custom_updated#g" "$t/opt/sbin/ddns-go-merlin"
@@ -112,7 +115,7 @@ page_settings() { # <enabled> <firmware_ddns> <entry JSON>...
 }
 
 echo 'skynet_x keep-me' > "$custom"
-printf '#!/bin/sh\necho dummy\n' > "$t/jffs/scripts/ddns-start"
+printf '#!/bin/sh\necho dummy\n' > "$t/jffs/scripts/ddns-start"; chmod 755 "$t/jffs/scripts/ddns-start"
 printf '#!/bin/sh\ncase "$2" in other) : ;; esac # other addon' > "$t/jffs/scripts/service-event"   # no final newline
 
 sh "$dgm" boot < /dev/null
@@ -141,6 +144,11 @@ check "save: data chunks removed, other addons' settings kept" bash -c "! grep -
 check "save: ddns-start taken over, the old one kept aside" bash -c "grep -q '# ddns-go-merlin' '$t/jffs/scripts/ddns-start' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start.before-ddns-go-merlin'"
 sh "$t/jffs/scripts/ddns-start" 1.2.3.4 < /dev/null
 check "ddns-start reports success while ddns-go runs" grep -qx 1 "$t/ddns_custom_updated"
+rm -f "$t/ddns_custom_updated"; echo WWW.ASUS.COM > "$t/ddns_server"
+check "ddns-start with another DDNS server: the old script runs, the firmware is told nothing" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ] && [ ! -e '$t/ddns_custom_updated' ]"
+echo CUSTOM > "$t/ddns_server"; mv "$dgm" "$dgm.away"
+check "ddns-start with the package's files gone: the old script runs" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ]"
+mv "$dgm.away" "$dgm"
 
 send r2 "$(page_settings true true "$(entry e1 "") $(entry e2 "")")"
 check "save again: an empty secret keeps the saved one, a new entry has none" jq -e '[.ddns.dnsconf[].dns.secret] == ["s3cret", ""]' "$settings"
@@ -266,9 +274,18 @@ remove m13
 check "remove: a domain's own comment read in any encoding, its record just created" test "$(left)" = "r1 r2 r3 r4 r5 r6 r7 r9 r10"
 
 send r5 "$(page_settings true true "$(entry e1 "")")"
-sh "$dgm" uninstall < /dev/null
+cp "$settings" "$t/settings.before"
+sh "$dgm" uninstall upgrade < /dev/null
+check "upgrade: settings kept" cmp "$settings" "$t/settings.before"
+sh "$dgm" boot < /dev/null
+check "upgrade: the new version runs as before" jq -e '.running == true and .ddns_start == "ours"' "$state"
+cloudflare_db
+echo "2026/01/01 00:00:07 Added domain a.example.com successfully! IP: 192.0.2.1" >> "$t/opt/var/log/ddns-go-merlin.log"
+sh "$dgm" uninstall remove < /dev/null
+check "uninstall: a record just created gets its mark first" test "$(jq -r '.records[0].comment' "$CLOUDFLARE")" = "【DDNS-GO】"
 check "uninstall: page, menu entry, hooks and process gone" bash -c "[ ! -e '$t/www/user/user2.asp' ] && [ ! -e '$t/www/user/ddns-go-merlin' ] && ! grep -q DDNSGo '$menu' && ! grep -q ddns-go-merlin '$t/jffs/scripts/service-event' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start' && ! grep -q '^ddnsgo_' '$custom' && [ ! -e '$t/opt/var/run/ddns-go-merlin.pid' ]"
-check "uninstall: settings kept for a later install" jq -e '.ddns.dnsconf[0].dns.secret == "s3cret"' "$settings"
+check "uninstall: nothing of ours left but the package's files" bash -c "! find '$t' -path '$t/cloudflare*' -prune -o -path '$t/opt/sbin' -prune -o -path '$t/opt/share' -prune -o -path '$t/opt/lib' -prune -o -name '*ddns-go-merlin*' -print -o -name 'menuTree.js.*' -print -o -path '$t/tmp/*' -print | grep ."
+check "uninstall: the firmware's own menu is back" cmp "$menu" "$t/menuTree.firmware"
 check "uninstall: the other addon is as it was" bash -c "grep -qx other '$t/www/user/user1.asp' && grep -q 'other addon' '$t/jffs/scripts/service-event' && grep -qx 'skynet_x keep-me' '$custom'"
 
 # The page's reader of ddns-go's own configuration files, with the js-yaml a build has downloaded.

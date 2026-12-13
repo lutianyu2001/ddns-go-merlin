@@ -10,7 +10,8 @@
 #   state                rewrite the state file the page reads (run every minute by cron)
 #   service-event <event> <target>   called from /jffs/scripts/service-event for the page's requests
 #   ddns-start [<ip>]    called from /jffs/scripts/ddns-start: tells the firmware whether DDNS is up
-#   uninstall            remove everything outside the package's own files (prerm)
+#   uninstall [upgrade]  remove everything outside the package's own files, settings included (prerm); an upgrade
+#                        keeps the settings and the log
 #
 # The page never talks to ddns-go: ddns-go runs with -noweb and listens on no port. The page reads
 # /www/user/ddns-go-merlin/state.js and log.js through the router's httpd, and writes through the
@@ -364,7 +365,11 @@ unmount_ui() {
 	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
 	rm -rf "$WEB"
 	if [ -f "$MENU_TMP" ] && grep -q "ddns-go-merlin:begin" "$MENU_TMP"; then
-		menu_without_us "$MENU_TMP" > "$MENU_TMP.dgm.$$" && remount_menu "$MENU_TMP.dgm.$$"
+		menu_without_us "$MENU_TMP" > "$MENU_TMP.dgm.$$"
+		umount "$MENU_LIVE" 2>/dev/null
+		# With no other addon in the menu, the firmware's own file is served again.
+		if cmp -s "$MENU_TMP.dgm.$$" "$MENU_LIVE"; then rm -f "$MENU_TMP.dgm.$$" "$MENU_TMP"
+		else remount_menu "$MENU_TMP.dgm.$$"; fi
 	fi
 	return 0
 }
@@ -383,25 +388,35 @@ install_event_hook() {
 }
 
 remove_event_hook() {
-	[ -f "$SCRIPTS/service-event" ] && sed -i "/$MARK\$/d" "$SCRIPTS/service-event"
-	return 0
+	_f="$SCRIPTS/service-event"
+	[ -f "$_f" ] || return 0
+	sed -i "/$MARK\$/d" "$_f"
+	# Nothing but the first line that install_event_hook writes into a new file.
+	[ "$(cat "$_f")" != "#!/bin/sh" ] || rm -f "$_f"
 }
 
 # With firmware_ddns on (the default) and ddns-go enabled, /jffs/scripts/ddns-start is ours, and the
 # firmware's custom DDNS follows ddns-go. A script that was there before is kept beside it and put
-# back when either goes off: until ddns-go is set up, the router's DDNS stays as it was.
+# back when either goes off: until ddns-go is set up, the router's DDNS stays as it was. The firmware
+# runs ddns-start after an update at any other DDNS service too, and that is none of ddns-go's: the
+# script that was there before runs then, as it does when the package's files are gone.
 sync_ddns_start() {
 	_f="$SCRIPTS/ddns-start"; _bak="$_f.before-ddns-go-merlin"
 	if [ "$(setting '.merlin.firmware_ddns and .merlin.enabled')" = "true" ]; then
 		[ "$(ddns_start_owner)" = "ours" ] && return 0
 		mkdir -p "$SCRIPTS"
-		[ -e "$_f" ] && { [ -e "$_bak" ] || mv -f "$_f" "$_bak"; }
+		if [ -e "$_f" ]; then
+			[ ! -e "$_bak" ] || mv -f "$_bak" "$_bak.old"
+			mv -f "$_f" "$_bak"
+		fi
 		cat > "$_f" <<EOF
 #!/bin/sh
 $MARK
-# Reports to the firmware whether ddns-go, which keeps the DNS records up to date, is running.
-[ -x $SELF ] && exec $SELF ddns-start "\$@"
-/sbin/ddns_custom_updated 0
+# With Custom as the DDNS server, reports to the firmware whether ddns-go is running. Otherwise the script that was
+# here before runs.
+[ "\$(nvram get ddns_server_x)" = CUSTOM ] && [ -x $SELF ] && exec $SELF ddns-start "\$@"
+[ -x $_bak ] && exec $_bak "\$@"
+[ "\$(nvram get ddns_server_x)" != CUSTOM ] || /sbin/ddns_custom_updated 0
 EOF
 		chmod 755 "$_f"
 	else
@@ -677,6 +692,8 @@ case "$1" in
 	uninstall)
 		cron_off
 		stop_daemon
+		# The log is the only place that names a record created in the last minute, which has no mark yet.
+		[ "$2" = upgrade ] || locked mark_created now
 		unmount_ui
 		remove_event_hook
 		_f="$SCRIPTS/ddns-start"
@@ -685,10 +702,11 @@ case "$1" in
 			[ -e "$_f.before-ddns-go-merlin" ] && mv -f "$_f.before-ddns-go-merlin" "$_f"
 		fi
 		sed -i '/^ddnsgo_/d' "$CUSTOM" 2>/dev/null
-		rm -f "$REQ_FILE" "$LOCK" "$CFG"
+		rm -f "$REQ_FILE" "$LOCK" "$CFG" "$DGM_TMP"/ddns-go-merlin.*
+		[ "$2" = upgrade ] || rm -rf "$CONF_DIR" "$LOG" "$LOG.trim"
 		;;
 	*)
-		sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+		sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
 		exit 2
 		;;
 esac
