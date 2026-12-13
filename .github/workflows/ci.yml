@@ -1,0 +1,41 @@
+# Lints the scripts, builds the package and runs the tests, on a push to main and on a pull request. It holds no
+# secret and can write nothing. Every step runs what can be run by hand.
+name: CI
+
+# A change to docs alone builds nothing, so it runs no checks.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          shellcheck -S warning -s sh files/opt/sbin/ddns-go-merlin files/opt/etc/init.d/S99ddns-go-merlin \
+            control/postinst control/prerm
+          shellcheck -S warning -s bash scripts/build-ipk.sh scripts/make-feed.sh tests/run.sh
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the package
+        run: scripts/build-ipk.sh
+      - name: Tests
+        run: tests/run.sh
