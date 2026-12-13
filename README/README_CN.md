@@ -39,7 +39,7 @@
 ## 前置要求
 
 - Asuswrt-Merlin 3004.388.9、3006.102.3 或更高版本
-- [Entware](https://github.com/Entware/Entware/wiki)，架构为 `aarch64-3.10`
+- [Entware](https://github.com/Entware/Entware/wiki)，架构为 `aarch64-3.10` 或 `armv7-3.2`
 - 在“系统管理 - 系统设置”中开启 **Enable JFFS custom scripts and configs**
 
 ## 安装

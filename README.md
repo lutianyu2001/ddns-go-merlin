@@ -39,7 +39,7 @@ Run [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, f
 ## Prerequisites
 
 - Asuswrt-Merlin 3004.388.9 or 3006.102.3, or later
-- [Entware](https://github.com/Entware/Entware/wiki), `aarch64-3.10`
+- [Entware](https://github.com/Entware/Entware/wiki), `aarch64-3.10` or `armv7-3.2`
 - **Enable JFFS custom scripts and configs**, under Administration, System
 
 ## Installation

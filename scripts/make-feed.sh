@@ -2,7 +2,7 @@
 # Turns a directory of .ipk files into an opkg feed: writes Packages and Packages.gz beside them.
 #
 # Usage: scripts/make-feed.sh <FEED_DIR>
-#   <FEED_DIR>  a directory holding the .ipk files of one architecture, as served to opkg
+#   <FEED_DIR>  a directory holding the .ipk files, of every architecture: opkg takes the one for its router
 set -euo pipefail
 
 dir=${1:?usage: scripts/make-feed.sh <FEED_DIR>}
