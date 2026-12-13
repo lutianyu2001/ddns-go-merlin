@@ -7,12 +7,14 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)<br>
 [![CI](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml/badge.svg)](https://github.com/lutianyu2001/ddns-go-merlin/actions/workflows/ci.yml)
 
-An Entware package that runs [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, with its
-settings on a page of the router's own web interface.
+Run [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, from the router's own web interface.
+
+<p align="center">
+  <img alt="The DDNS-Go page" src="./docs/page.png" width="500">
+</p>
 
 ## Table of Contents
 
-- [Overview](#overview)
 - [Features](#features)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
@@ -23,131 +25,89 @@ settings on a page of the router's own web interface.
 - [Disclaimer](#disclaimer)
 - [License](#license)
 
-## Overview
-
-ddns-go keeps DNS records pointed at an address that changes. On the router it can read the public IPv4 and IPv6
-addresses straight from the WAN interface. This package carries ddns-go unchanged and starts it without its own web
-page, so it listens on no port. The settings are in the router's left menu, below WAN, behind the router's own login.
-
 ## Features
 
-- IPv4 and IPv6 records, each switched on and set up in a section of its own
-- Addresses read from a network interface, a web API or a command
-- Several configurations side by side, for domains at different providers or accounts
-- The 28 DNS providers of ddns-go 6.18.1, a callback URL for others, and webhook notifications
-- Import of a ddns-go configuration from a file or the clipboard
-- Removal of the records ddns-go created, for Cloudflare
-- The firmware's own DDNS status follows ddns-go
-- A page in Chinese or English, after the router's language
+- IPv4 and IPv6, read straight from the WAN interface
+- 28 DNS providers, callback and webhook
+- Several providers or accounts at once
+- Import from another ddns-go
+- Removal of the records ddns-go created (Cloudflare)
+- Integration with the firmware's own DDNS
+- Native page in the Asuswrt-Merlin web interface
+- English and Chinese
 
 ## Prerequisites
 
-On the router:
-
-- Asuswrt-Merlin 3004.388.9 or later, or 3006.102.3 or later, the releases that include `jq`
-- **Enable JFFS custom scripts and configs** turned on, under Administration, System
-- [Entware](https://github.com/Entware/Entware/wiki) on a USB disk, architecture `aarch64-3.10`
-
-On the Linux computer that builds the package:
-
-- `bash`, `curl`, GNU `tar` and `gzip`
+- Asuswrt-Merlin 3004.388.9 or 3006.102.3, or later
+- [Entware](https://github.com/Entware/Entware/wiki), `aarch64-3.10`
+- **Enable JFFS custom scripts and configs**, under Administration, System
 
 ## Installation
 
-1. Build the package. This downloads ddns-go and js-yaml, checks them against the SHA-256 in `upstream.conf`, and
-   writes `dist/ddns-go-merlin-<VERSION>-aarch64-3.10.ipk`:
+Build the package on Linux:
 
-   ```bash
-   git clone https://github.com/lutianyu2001/ddns-go-merlin.git
-   cd ddns-go-merlin
-   scripts/build-ipk.sh
-   ```
+```bash
+git clone https://github.com/lutianyu2001/ddns-go-merlin.git
+cd ddns-go-merlin
+scripts/build-ipk.sh
+```
 
-2. Copy it to the router and install it. `<ROUTER>` is the router's SSH address and `<VERSION>` the package's version:
+Install it on the router:
 
-   ```bash
-   scp -O dist/ddns-go-merlin-<VERSION>-aarch64-3.10.ipk <ROUTER>:/tmp/
-   ssh <ROUTER> opkg install /tmp/ddns-go-merlin-<VERSION>-aarch64-3.10.ipk
-   ```
+```bash
+scp -O dist/ddns-go-merlin-*.ipk <ROUTER>:/tmp/
+ssh <ROUTER> 'opkg install /tmp/ddns-go-merlin-*.ipk'
+```
 
-3. Reload the router's web interface. **DDNS-Go** appears in the left menu.
-
-To remove the package:
+Uninstall it:
 
 ```bash
 ssh <ROUTER> opkg remove ddns-go-merlin
 ```
 
-The settings stay in `/opt/etc/ddns-go-merlin/` for a later install. Delete that directory to remove them too.
-
-*To serve the package from an opkg feed of your own, put the `.ipk` in a directory and run
-`scripts/make-feed.sh <FEED_DIR>`, which writes `Packages` and `Packages.gz` there.*
+The settings are kept in `/opt/etc/ddns-go-merlin/`.
 
 ## Usage
 
-Open **DDNS-Go** in the router's left menu, enter the DNS provider and the domains, turn on **Enable ddns-go** and
-press **Apply**.
-
-**Update DNS** restarts ddns-go, which then compares the addresses and updates the records at once.
+Open **DDNS-Go** in the router's left menu.
 
 ### Removing the DNS Records
 
-**Remove DNS** deletes the records ddns-go created and switches ddns-go off. It works with Cloudflare only, where the
-package puts `【DDNS-GO】` at the start of the comment of each record ddns-go creates. A record without the mark is
-never deleted: one that was there before ddns-go stays, with the address ddns-go gave it last.
+**Remove DNS** switches ddns-go off and deletes the records it created at Cloudflare. Their comment starts with
+`【DDNS-GO】`. Records without this mark are kept.
 
-### Importing a ddns-go Configuration
+### Importing a Configuration
 
-**Import** reads `.ddns_go_config.yaml` of a ddns-go that runs elsewhere. The file is in the home directory of the user
-ddns-go runs as, or with Docker in the directory mounted at `/root`.
+The configuration of another ddns-go is `.ddns_go_config.yaml` in the home directory of its user, `/root` in Docker.
+After the import, check the IPv6 address: it is read on the router, not on the old device.
 
-Note: an address read from a network interface is the **router's own** after the import. Check this for IPv6, where it
-may have been that of the machine ddns-go ran on.
+### The Firmware's DDNS
 
-### The Firmware's Own DDNS
-
-Asuswrt-Merlin uses the host name of its own DDNS settings elsewhere, for example in the WireGuard client
-configurations it generates. To keep that working, choose **Custom** as the server under WAN, DDNS, and enter the host
-name there.
-
-The package then reports to the firmware through `/jffs/scripts/ddns-start`. A script that was already there is kept
-as `ddns-start.before-ddns-go-merlin` and put back when ddns-go is disabled or the package is removed.
+The firmware's DDNS follows ddns-go through `/jffs/scripts/ddns-start`. A script of yours with that name is set aside,
+and put back when you turn this off.
 
 ### Command Line
 
-| Command | Description |
-| --- | --- |
-| `/opt/sbin/ddns-go-merlin status` | Print whether ddns-go runs |
-| `/opt/sbin/ddns-go-merlin start` | Start ddns-go, when it is enabled on the page |
-| `/opt/sbin/ddns-go-merlin stop` | Stop ddns-go |
-| `/opt/sbin/ddns-go-merlin restart` | Restart ddns-go |
-| `/opt/sbin/ddns-go-merlin records` | List the DNS records that **Remove DNS** would delete |
-| `/opt/etc/init.d/S99ddns-go-merlin restart` | Mount the page again and restart ddns-go |
+```bash
+/opt/sbin/ddns-go-merlin status                # or start, stop, restart
+/opt/sbin/ddns-go-merlin records               # what Remove DNS would delete
+/opt/etc/init.d/S99ddns-go-merlin restart      # when the page does not respond
+```
 
-Run the last one when the page says that the router did not respond. If it still does, the settings may be too large
-for the router's web server: remove configurations that are not needed.
-
-| Path | Content |
-| --- | --- |
-| `/opt/etc/ddns-go-merlin/settings.json` | The settings, secrets included, readable by the owner alone |
-| `/opt/var/log/ddns-go-merlin.log` | ddns-go's log, trimmed to its last 400 lines once it passes 128 KiB |
+The log is `/opt/var/log/ddns-go-merlin.log`.
 
 ## Testing
+
+Needs `jq`, `openssl` and Node.js.
 
 ```bash
 scripts/build-ipk.sh
 tests/run.sh
 ```
 
-The tests run the backend against a fake router in a temporary directory, and read sample ddns-go configuration files
-with the js-yaml the build downloaded. They need `jq`, `openssl` and Node.js, and touch no router.
-
 ## Compatibility
 
-Tested on:
-
-- Router: ASUS GT-AX11000 Pro, Asuswrt-Merlin 3006.102.9
-  - [ddns-go](https://github.com/jeessy2/ddns-go) 6.18.1
+Tested on an ASUS GT-AX11000 Pro with Asuswrt-Merlin 3006.102.9.
 
 ## Third-Party Software
 
