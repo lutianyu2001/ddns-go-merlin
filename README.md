@@ -30,7 +30,7 @@ Run [ddns-go](https://github.com/jeessy2/ddns-go) on an Asuswrt-Merlin router, f
 - IPv4 and IPv6, read straight from the WAN interface
 - 28 DNS providers, callback and webhook
 - Several providers or accounts at once
-- Import from another ddns-go
+- Import and export of ddns-go's own configuration file
 - Removal of the records ddns-go created (Cloudflare)
 - Integration with the firmware's own DDNS
 - Native page in the Asuswrt-Merlin web interface
@@ -66,7 +66,7 @@ opkg remove ddns-go-merlin
 sed -i '/ddns-go-merlin/d' /opt/etc/opkg.conf
 ```
 
-This also deletes the settings in `/opt/etc/ddns-go-merlin/`.
+This also deletes the settings. [Export them](#importing-and-exporting) first if you want to keep them.
 
 ### Building from Source
 
@@ -87,10 +87,13 @@ Open **DDNS-Go** in the router's left menu.
 **Remove DNS** switches ddns-go off and deletes the records it created at Cloudflare. Their comment starts with
 `【DDNS-GO】`. Records without this mark are kept.
 
-### Importing a Configuration
+### Importing and Exporting
 
 The configuration of another ddns-go is `.ddns_go_config.yaml` in the home directory of its user, `/root` in Docker.
 After the import, check the IPv6 address: it is read on the router, not on the old device.
+
+An exported file holds your secrets but no login for ddns-go's web page. Another ddns-go started with it asks you to
+set one, within 30 minutes of its start.
 
 ### The Firmware's DDNS
 
@@ -129,7 +132,7 @@ are installed in `/opt/share/ddns-go-merlin/licenses/`.
 | --- | --- | --- | --- |
 | [ddns-go](https://github.com/jeessy2/ddns-go) | The program, as released by its authors, and its table of DNS providers | MIT | `ddns-go.LICENSE` |
 | Parts compiled into ddns-go | Go, its modules, and the style sheets of its own web page | MIT, BSD-3-Clause, Zlib, Apache-2.0 | `ddns-go-components.txt` |
-| [js-yaml](https://github.com/nodeca/js-yaml) | Reading an imported configuration | MIT | `js-yaml.LICENSE` |
+| [js-yaml](https://github.com/nodeca/js-yaml) | Reading and writing configuration files | MIT | `js-yaml.LICENSE` |
 
 `upstream.conf` lists every version with its SHA-256. The build stops when the parts found in the ddns-go program
 differ from that list.

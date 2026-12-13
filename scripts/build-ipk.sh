@@ -90,7 +90,7 @@ echo "$BINARIES" | while read -r arch file sha; do
 	install -m 644 "$root/LICENSE" "$share/licenses/ddns-go-merlin.LICENSE"
 	sed -i "s/@PKG_VERSION@/$version/" "$work/data/opt/sbin/ddns-go-merlin"
 	chmod 755 "$work/data/opt/sbin/ddns-go-merlin" "$work/data/opt/etc/init.d/S99ddns-go-merlin"
-	chmod 644 "$share/page.asp" "$share/icon.svg" "$share/import.js" "$share/js-yaml.js"
+	chmod 644 "$share/page.asp" "$share/icon.svg" "$share/config-file.js" "$share/js-yaml.js"
 
 	size=$(du -sb "$work/data" | cut -f1)
 	sed -e "s/@PKG_VERSION@/$opkg_version/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$size/" \

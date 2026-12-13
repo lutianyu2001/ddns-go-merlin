@@ -30,7 +30,7 @@
 - 支持 IPv4 和 IPv6，直接从 WAN 口读取 IP
 - 支持 28 家 DNS 服务商、Callback 和 Webhook
 - 支持同时使用多个服务商或账号
-- 支持导入 ddns-go 的配置
+- 支持导入和导出 ddns-go 的配置文件
 - 支持移除 ddns-go 新建的解析记录（Cloudflare）
 - 与路由器自带的 DDNS 联动
 - Asuswrt-Merlin 原生面板
@@ -66,7 +66,7 @@ opkg remove ddns-go-merlin
 sed -i '/ddns-go-merlin/d' /opt/etc/opkg.conf
 ```
 
-`/opt/etc/ddns-go-merlin/` 中的设置会一并删除。
+设置会一并删除，需要保留时请先[导出](#导入与导出)。
 
 ### 从源码构建
 
@@ -86,9 +86,11 @@ scripts/build-ipk.sh
 
 **移除域名解析** 会关闭 ddns-go，并删除它在 Cloudflare 上新建的记录。这些记录的备注以 `【DDNS-GO】` 开头，没有这个标记的记录会保留。
 
-### 导入配置
+### 导入与导出
 
 ddns-go 的配置文件是用户主目录下的 `.ddns_go_config.yaml`，在 Docker 中位于 `/root`。导入后请检查 IPv6 地址，它读取自路由器，而不是旧设备。
+
+导出的文件包含密钥，但不含 ddns-go 网页的登录账号。用它启动另一个 ddns-go 后，需在 30 分钟内打开网页设置账号和密码。
 
 ### 路由器自带的 DDNS
 
@@ -125,7 +127,7 @@ tests/run.sh
 | --- | --- | --- | --- |
 | [ddns-go](https://github.com/jeessy2/ddns-go) | 作者发布的程序，以及其中的 DNS 服务商列表 | MIT | `ddns-go.LICENSE` |
 | 编译进 ddns-go 的组件 | Go、Go 模块，以及它自带网页的样式表 | MIT、BSD-3-Clause、Zlib、Apache-2.0 | `ddns-go-components.txt` |
-| [js-yaml](https://github.com/nodeca/js-yaml) | 读取导入的配置 | MIT | `js-yaml.LICENSE` |
+| [js-yaml](https://github.com/nodeca/js-yaml) | 读写配置文件 | MIT | `js-yaml.LICENSE` |
 
 `upstream.conf` 列出了每个组件的版本和 SHA-256。如果 ddns-go 程序中的组件与这份列表不一致，打包会中止。
 

@@ -31,10 +31,14 @@
 /* The firmware paints every span in a FormTable yellow on a dark ground. */
 #dgm_conf .FormTable thead span { color: inherit; background: none; }
 #dgm_conf_pick, #dgm_conf_name { width: 170px; box-sizing: border-box; vertical-align: middle; margin: 0 6px 0 0; }
-#dgm_import .dgm-small:first-child { margin-left: 0; }
-#dgm_import_row { padding-top: 8px; }
-#dgm_paste { display: block; height: 52px; margin-top: 8px; }
+#dgm_conf_row { display: flex; align-items: center; }
+#dgm_conf_pick, #dgm_conf_name { flex: 1 1 0; min-width: 0; max-width: 170px; margin-right: 6px; }
+#dgm_conf_row .dgm-small { flex: none; }
+.dgm-io-row { padding-top: 8px; }
+#dgm_io .dgm-io-row > span { display: inline-block; min-width: 46px; background: none; color: #fff; vertical-align: middle; }
+#dgm_paste { display: block; height: 90px; margin: 8px 0; }
 #dgm_paste::placeholder { color: #b9c7cb; }
+#dgm_paste_box .dgm-small { margin-left: 0; }
 .dgm-secret { position: relative; display: inline-block; width: 96%; }
 .dgm-secret .dgm-wide { width: 100%; padding-right: 34px; }
 .dgm-secret.plain .dgm-wide { padding-right: 4px; }
@@ -122,11 +126,22 @@ var TEXT = {
 	add: ["添加", "Add"],
 	rename: ["重命名", "Rename"],
 	remove: ["删除", "Delete"],
-	importFile: ["导入配置", "Import"],
+	io: ["导入与导出", "Import / Export"],
+	ioTitle: ["导入或导出 ddns-go 的配置文件", "Import or export a configuration file of ddns-go"],
+	importLabel: ["导入", "Import"],
 	fromFile: ["选择文件", "Choose a file"],
-	fromClipboard: ["从剪贴板导入", "From the clipboard"],
-	pasteHere: ["在此处粘贴（Ctrl+V）", "Paste here (Ctrl+V)"],
-	importTitle: ["导入 ddns-go 的配置文件", "Import a configuration file of ddns-go"],
+	fromClipboard: ["从剪贴板", "From the clipboard"],
+	pasteHere: ["在此处粘贴配置", "Paste the configuration here"],
+	importPasted: ["导入", "Import"],
+	exportLabel: ["导出", "Export"],
+	toFile: ["保存为文件", "Save as a file"],
+	toClipboard: ["复制到剪贴板", "Copy to the clipboard"],
+	exporting: ["正在导出…", "Exporting…"],
+	exported: ["配置已导出，其中包含密钥，请妥善保管", "Configuration exported. It holds your secrets, so keep it safe"],
+	copied: ["配置已复制，其中包含密钥", "Configuration copied. It holds your secrets"],
+	copyReady: ["配置已准备好", "The configuration is ready"],
+	copy: ["复制", "Copy"],
+	exportFailed: ["导出失败", "The export failed"],
 	imported: ["已导入 {n} 份配置，应用后生效", "Configurations imported: {n}. Press Apply to use them"],
 	replaced: ["已导入 {n} 份配置并替换原有配置，应用后生效",
 		"Configurations imported: {n}, replacing the ones here. Press Apply to use them"],
@@ -717,12 +732,15 @@ function fitInterfaces(conf) {
 	return swaps;
 }
 
+function loadYaml() {
+	return window.jsyaml && window.readDdnsGoConfig ? Promise.resolve()
+		: Promise.all([loadScript("js-yaml.js"), loadScript("config-file.js")]);
+}
+
 // Puts the configurations and webhook of a configuration file in the place of those on the page.
 // Nothing is saved until Apply, and Undo brings the page back to what it was.
 function importText(source) { // <the file's text, or a promise of it>
-	var ready = window.jsyaml && window.readDdnsGoConfig ? Promise.resolve()
-		: Promise.all([loadScript("js-yaml.js"), loadScript("import.js")]);
-	Promise.all([source, ready]).then(function (r) {
+	Promise.all([source, loadYaml()]).then(function (r) {
 		var got;
 		try { got = window.readDdnsGoConfig(r[0], window.jsyaml); }
 		catch (e) {
@@ -747,7 +765,7 @@ function importText(source) { // <the file's text, or a promise of it>
 		changed();
 		renderForm();
 		showConf(currentConf());
-		openImport(false);
+		openIo(false);
 		notice("", lines.join("<br />"), { label: t("undo"), run: function () {
 			current = shown;
 			if (!wasDirty) { discard(); return; }
@@ -759,22 +777,107 @@ function importText(source) { // <the file's text, or a promise of it>
 	}).catch(function (e) { console.error(e); notice("err", t("importFailed")); });
 }
 
-function openImport(open) {
-	var box = $id("dgm_import");
+function openIo(open) {
+	var box = $id("dgm_io");
 	if (open === !box.classList.contains("closed")) { return; }
 	if (open) { fold($id("dgm_paste_box"), false, true); }
-	$id("dgm_paste").value = "";
+	setPasted("");
 	fold(box, open);
 }
-// A page opened over HTTP may not read the clipboard, and the reader may refuse it: then a field to
-// paste into takes its place.
-function importClipboard() {
-	function ask() {
-		fold($id("dgm_paste_box"), true);
-		$id("dgm_paste").focus();
+function setPasted(text) {
+	$id("dgm_paste").value = text;
+	$id("dgm_paste_go").disabled = !text.trim();
+}
+// Opens the field to paste into, filled already where the browser lets the page read the clipboard: not over HTTP.
+function openPaste() {
+	fold($id("dgm_paste_box"), true);
+	$id("dgm_paste").focus();
+	if (navigator.clipboard && navigator.clipboard.readText) {
+		navigator.clipboard.readText().then(function (s) { if (!$id("dgm_paste").value) { setPasted(s); } }, function () {});
 	}
-	if (!navigator.clipboard || !navigator.clipboard.readText) { ask(); return; }
-	navigator.clipboard.readText().then(importText, ask);
+}
+
+// The saved secrets, {<merlinid>: <secret>}. The router puts them for a minute into a file named after a key made here.
+function getSecrets() {
+	var key = "", bytes = crypto.getRandomValues(new Uint8Array(16));
+	for (var i = 0; i < bytes.length; i++) { key += (bytes[i] + 256).toString(16).slice(1); }
+	return freshCustomSettings().then(function (custom) {
+		Object.keys(custom).forEach(function (k) { if (/^ddnsgo_/.test(k)) { delete custom[k]; } });
+		custom.ddnsgo_key = key;
+		return post("export", custom);
+	}).then(function () {
+		var left = 60;
+		return new Promise(function (resolve, reject) {
+			(function poll() {
+				fetch(BASE + "secrets-" + key + ".js?_=" + Date.now(), { credentials: "same-origin", cache: "no-store" })
+					.then(function (r) { if (!r.ok) { throw new Error("not yet"); } return r.text(); })
+					.then(function (txt) { resolve(JSON.parse(txt)); })
+					.catch(function () {
+						left -= 1;
+						if (left <= 0) { reject(new Error("timeout")); } else { setTimeout(poll, 300); }
+					});
+			})();
+		});
+	});
+}
+
+// Gives the text of a configuration file with what the page shows, edits not applied yet included.
+function exportText() {
+	var list = clone(filled());
+	var saved = list.some(function (c) { return c.hassecret && !c.dns.secret; });
+	return Promise.all([saved ? getSecrets() : {}, loadYaml()]).then(function (r) {
+		list.forEach(function (c) {
+			if (!c.hassecret || c.dns.secret) { return; }
+			if (!r[0][c.merlinid]) { throw new Error("no secret for " + confLabel(c)); }
+			c.dns.secret = r[0][c.merlinid];
+		});
+		return window.writeDdnsGoConfig({ dnsconf: list, webhook: clone(model.ddns.webhook), lang: model.ddns.lang }, window.jsyaml);
+	});
+}
+function runExport(use) {
+	if (busy) { return; }
+	busy = true; setButtons();
+	notice("", t("exporting"));
+	exportText().then(use).catch(function (e) {
+		console.error(e);
+		notice("err", e.message === "timeout" ? t("timeout") : t("exportFailed"));
+	}).then(function () { busy = false; setButtons(); });
+}
+function exportFile() {
+	runExport(function (text) {
+		var url = URL.createObjectURL(new Blob([text], { type: "application/yaml" }));
+		var a = el("a", { href: url, download: "ddns_go_config.yaml" });
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+		openIo(false);
+		notice("ok", t("exported"));
+	});
+}
+// Copying what is selected in a field: the only way over HTTP, and where the browser refuses the other one.
+function copySelected(text) {
+	var area = el("textarea", { readonly: "readonly", style: "position:fixed;top:0;left:0;opacity:0" });
+	area.value = text;
+	document.body.appendChild(area);
+	area.select();
+	var ok = false;
+	try { ok = document.execCommand("copy"); } catch (e) {}
+	area.remove();
+	return ok;
+}
+function copyText(text) { // resolves to whether it was copied
+	if (!navigator.clipboard || !navigator.clipboard.writeText) { return Promise.resolve(copySelected(text)); }
+	return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return copySelected(text); });
+}
+function exportClipboard() {
+	runExport(function copy(text) {
+		return copyText(text).then(function (ok) {
+			if (ok) { openIo(false); notice("ok", t("copied")); return; }
+			// The browser copies only right after a click, and the router's answer may take longer than that.
+			notice("", t("copyReady"), { label: t("copy"), run: function () { copy(text); } });
+		});
+	});
 }
 
 // The name is edited in the place of the list: Enter or leaving the field keeps it, Escape does not.
@@ -848,6 +951,7 @@ function setButtons() {
 	$id("dgm_remove").disabled = busy || cannot.length > 0 || !savedRecords().names.length;
 	$id("dgm_remove").title = cannot.length ? t("removeNot", { p: providerNames(cannot) }) : "";
 	$id("dgm_clear").disabled = busy;
+	$id("dgm_export_file").disabled = $id("dgm_export_clip").disabled = busy || !model || !filled().length;
 	$id("dgm_dirty").style.visibility = dirty ? "visible" : "hidden";
 }
 
@@ -922,15 +1026,15 @@ window.dgmInitial = function () {
 	$id("dgm_conf_add").onclick = addConf;
 	$id("dgm_conf_rename").onclick = startRename;
 	$id("dgm_conf_remove").onclick = removeConf;
-	$id("dgm_conf_import").title = t("importTitle");
-	$id("dgm_conf_import").onclick = function () { openImport($id("dgm_import").classList.contains("closed")); };
+	$id("dgm_conf_io").title = t("ioTitle");
+	$id("dgm_conf_io").onclick = function () { openIo($id("dgm_io").classList.contains("closed")); };
 	$id("dgm_import_file").onclick = function () { $id("dgm_conf_file").click(); };
-	$id("dgm_import_clip").onclick = importClipboard;
+	$id("dgm_import_clip").onclick = openPaste;
+	$id("dgm_export_file").onclick = exportFile;
+	$id("dgm_export_clip").onclick = exportClipboard;
 	$id("dgm_paste").placeholder = t("pasteHere");
-	$id("dgm_paste").onpaste = function (e) {
-		e.preventDefault();
-		importText(e.clipboardData.getData("text/plain"));
-	};
+	$id("dgm_paste").oninput = function () { $id("dgm_paste_go").disabled = !this.value.trim(); };
+	$id("dgm_paste_go").onclick = function () { importText($id("dgm_paste").value); };
 	$id("dgm_conf_file").onchange = function () {
 		if (this.files[0]) { importText(this.files[0].text()); }
 		this.value = "";
@@ -1056,17 +1160,22 @@ window.dgmInitial = function () {
 <table width="100%" border="1" align="center" cellpadding="4" cellspacing="0" bordercolor="#6b8fa3" class="FormTable" style="margin-top:12px">
 <tr>
 <th width="30%" data-t="config"></th>
-<td><select id="dgm_conf_pick" class="input_option"></select><input type="text" id="dgm_conf_name" class="input_25_table" maxlength="40" autocomplete="off" style="display:none" />
+<td><div id="dgm_conf_row"><select id="dgm_conf_pick" class="input_option"></select><input type="text" id="dgm_conf_name" class="input_25_table" maxlength="40" autocomplete="off" style="display:none" />
 <input type="button" id="dgm_conf_add" class="button_gen dgm-small" data-t="add" value="" />
 <input type="button" id="dgm_conf_rename" class="button_gen dgm-small" data-t="rename" value="" />
 <input type="button" id="dgm_conf_remove" class="button_gen dgm-small" data-t="remove" value="" />
-<input type="button" id="dgm_conf_import" class="button_gen dgm-small" data-t="importFile" value="" />
+<input type="button" id="dgm_conf_io" class="button_gen dgm-small" data-t="io" value="" /></div>
 <input type="file" id="dgm_conf_file" style="display:none" />
-<div id="dgm_import" class="dgm-fold closed" style="max-height:0"><div id="dgm_import_row">
+<div id="dgm_io" class="dgm-fold closed" style="max-height:0">
+<div class="dgm-io-row"><span data-t="importLabel"></span>
 <input type="button" id="dgm_import_file" class="button_gen dgm-small" data-t="fromFile" value="" />
 <input type="button" id="dgm_import_clip" class="button_gen dgm-small" data-t="fromClipboard" value="" />
-<div id="dgm_paste_box" class="dgm-fold closed" style="max-height:0"><textarea id="dgm_paste" class="dgm-wide" spellcheck="false"></textarea></div>
-</div></div></td>
+<div id="dgm_paste_box" class="dgm-fold closed" style="max-height:0"><textarea id="dgm_paste" class="dgm-wide" spellcheck="false"></textarea>
+<input type="button" id="dgm_paste_go" class="button_gen dgm-small" data-t="importPasted" value="" disabled="disabled" /></div></div>
+<div class="dgm-io-row"><span data-t="exportLabel"></span>
+<input type="button" id="dgm_export_file" class="button_gen dgm-small" data-t="toFile" value="" disabled="disabled" />
+<input type="button" id="dgm_export_clip" class="button_gen dgm-small" data-t="toClipboard" value="" disabled="disabled" /></div>
+</div></td>
 </tr>
 </table>
 <div id="dgm_conf"></div>

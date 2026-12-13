@@ -8,7 +8,7 @@
 # checks is what the script leaves on disk: the hooks, the menu, the settings, ddns-go's
 # configuration and the state file the page reads.
 # tests/cloudflare.js stands in for curl and answers as Cloudflare's API does.
-# tests/import.js then checks how the page reads a configuration file of ddns-go's own.
+# tests/config-file.js then checks how the page reads and writes a configuration file of ddns-go's own.
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -121,7 +121,7 @@ printf '#!/bin/sh\ncase "$2" in other) : ;; esac # other addon' > "$t/jffs/scrip
 sh "$dgm" boot < /dev/null
 check "boot: page takes the first free slot" test -f "$t/www/user/user2.asp"
 check "boot: the other addon's page is untouched" grep -qx other "$t/www/user/user1.asp"
-check "boot: the scripts an import needs are served" bash -c "cd '$t/www/user/ddns-go-merlin' && grep -q . import.js && [ -L js-yaml.js ]"
+check "boot: the scripts an import and an export need are served" bash -c "cd '$t/www/user/ddns-go-merlin' && grep -q . config-file.js && [ -L js-yaml.js ]"
 check "boot: menu entry follows the WAN entry" bash -c "awk '/menu_WAN/{w=NR} /menu_DDNSGo/{d=NR} /menu_IPv6/{v=NR} END{exit !(w<d && d<v)}' '$menu'"
 check "boot: menu entry points at the page" grep -q 'url: "user2.asp", tabName: "DDNS-Go"' "$menu"
 check "boot: the menu is still valid JavaScript with four entries" node -e "let m; global.define = f => { m = f(); }; require('$menu'); if (m.list.length !== 4 || m.list[2].index !== 'menu_DDNSGo') process.exit(1)"
@@ -149,6 +149,16 @@ check "ddns-start with another DDNS server: the old script runs, the firmware is
 echo CUSTOM > "$t/ddns_server"; mv "$dgm" "$dgm.away"
 check "ddns-start with the package's files gone: the old script runs" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ]"
 mv "$dgm.away" "$dgm"
+
+export_key() { # <key>
+	sed -i '/^ddnsgo_/d' "$custom"; echo "ddnsgo_key $1" >> "$custom"
+	sh "$dgm" service-event start ddnsgomerlinexport < /dev/null
+}
+export_key 0123456789abcdef0123456789abcdef
+check "export: the secrets under the page's key, readable by the owner alone" bash -c "cd '$t/www/user/ddns-go-merlin' && jq -e '. == {e1: \"s3cret\"}' secrets-0123456789abcdef0123456789abcdef.js && [ \$(stat -c %a secrets-*.js) = 600 ] && ! grep -q ddnsgo_key '$custom'"
+rm -f "$t/www/user/ddns-go-merlin"/secrets-*
+export_key ../../0123456789abcdef0123456789abc
+check "export: no other file name" bash -c "! find '$t' -name '*0123456789abc*' | grep -q ."
 
 send r2 "$(page_settings true true "$(entry e1 "") $(entry e2 "")")"
 check "save again: an empty secret keeps the saved one, a new entry has none" jq -e '[.ddns.dnsconf[].dns.secret] == ["s3cret", ""]' "$settings"
@@ -294,7 +304,7 @@ check "uninstall: the other addon is as it was" bash -c "grep -qx other '$t/www/
 yaml=$root/.cache/js-yaml-$JS_YAML_VERSION.tgz
 if [ -f "$yaml" ]; then tar -xzOf "$yaml" package/dist/browser/js-yaml.umd.min.js > "$t/js-yaml.js"
 else echo "      $yaml is missing: run scripts/build-ipk.sh first"; fi
-check "import: ddns-go's configuration files" node "$root/tests/import.js" "$t/js-yaml.js"
+check "import and export: ddns-go's configuration files" node "$root/tests/config-file.js" "$t/js-yaml.js"
 
 echo
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

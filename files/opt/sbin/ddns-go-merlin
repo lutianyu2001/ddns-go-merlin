@@ -15,7 +15,7 @@
 #
 # The page never talks to ddns-go: ddns-go runs with -noweb and listens on no port. The page reads
 # /www/user/ddns-go-merlin/state.js and log.js through the router's httpd, and writes through the
-# firmware's custom settings (ddnsgo_req, ddnsgo_d<N>) followed by the service event ddnsgomerlin<action>.
+# firmware's custom settings (ddnsgo_req, ddnsgo_d<N>, ddnsgo_key) followed by the service event ddnsgomerlin<action>.
 #
 # Every path can be moved for tests with the DGM_* variables below.
 
@@ -330,7 +330,7 @@ mount_ui() {
 	mkdir -p "$WEB"
 	ln -sf "$SHARE/providers.js" "$WEB/providers.js"
 	ln -sf "$SHARE/icon.svg" "$WEB/icon.svg"
-	ln -sf "$SHARE/import.js" "$WEB/import.js"
+	ln -sf "$SHARE/config-file.js" "$WEB/config-file.js"
 	ln -sf "$SHARE/js-yaml.js" "$WEB/js-yaml.js"
 	[ -f "$LOG" ] || : > "$LOG"
 	ln -sf "$LOG" "$WEB/log.js"
@@ -464,6 +464,19 @@ save_from_page() {
 	stop_daemon
 	if start_daemon; then record_result "$_req" true ""
 	else record_result "$_req" false notStarted; fi
+}
+
+# The saved secrets, {<merlinid>: <secret>}, for a configuration file the page exports. They go into a file that needs
+# the router's login like every page, under a name only the asking page knows, and for one minute.
+export_secrets() {
+	_key=$(custom_get ddnsgo_key)
+	sed -i '/^ddnsgo_key /d' "$CUSTOM" 2>/dev/null
+	case "$_key" in ''|*[!0-9a-f]*) return 0 ;; esac
+	[ "${#_key}" = 32 ] || return 0
+	ensure_settings
+	_file="$WEB/secrets-$_key.js"
+	( umask 077; jq '[.ddns.dnsconf[] | {(.merlinid): .dns.secret}] | add // {}' "$SETTINGS" > "$_file.new" ) && mv -f "$_file.new" "$_file"
+	( sleep 60; rm -f "$_file" ) > /dev/null 2>&1 < /dev/null 9>&- &
 }
 
 # ---------------------------------------------------------------- the DNS records at Cloudflare
@@ -643,6 +656,7 @@ service_event() { # <event> <target>
 	case "$2" in
 		ddnsgomerlinsave) save_from_page ;;
 		ddnsgomerlinremove) remove_from_page ;;
+		ddnsgomerlinexport) export_secrets; return 0 ;;
 		ddnsgomerlinrestart) stop_daemon; start_daemon ;;
 		ddnsgomerlinclearlog) mark_created now; : > "$LOG" ;;
 		ddnsgomerlinrefresh) ;;

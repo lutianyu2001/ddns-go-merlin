@@ -1,17 +1,20 @@
-// Reads a configuration file of ddns-go's own (.ddns_go_config.yaml) into the entries the page edits.
-// The page loads this file and js-yaml only when a file is imported.
+// Reads and writes a configuration file of ddns-go's own (.ddns_go_config.yaml), from and to the entries the page
+// edits. The page loads this file and js-yaml only when it imports or exports.
 //
 // readDdnsGoConfig(text, yaml) returns {dnsconf: [...], webhook: {...}}, or throws. An Error with
 // `refused` is about the file: `line` is set when it is no valid YAML, and unset when it holds no
 // ddns-go configuration. Any other error is a fault of the program.
 // What belongs to ddns-go's own web page (its user, language and access limit) is left out, and a
 // configuration has neither a merlinid nor hassecret: those are the page's.
+//
+// writeDdnsGoConfig(ddns, yaml) returns the file's text for {dnsconf, webhook, lang}. It names no user: ddns-go then
+// takes the first user name and password entered on its web page, and lets nobody in from outside the local network.
 (function (root) {
 "use strict";
 
 // Every scalar is read as the text it is written as: an ID such as 0123 must not become a number.
 function text(v) { return typeof v === "string" && v !== "null" && v !== "~" ? v : ""; }
-function flag(v) { return /^(true|yes|on|y)$/i.test(text(v)); }
+function flag(v) { return v === true || /^(true|yes|on|y)$/i.test(text(v)); }
 function map(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
 function address(v, v6) {
 	v = map(v);
@@ -57,5 +60,11 @@ function readDdnsGoConfig(source, yaml) {
 		webhookrequestbody: text(hook.webhookrequestbody), webhookheaders: text(hook.webhookheaders) } };
 }
 
+function writeDdnsGoConfig(ddns, yaml) {
+	return yaml.dump({ dnsconf: ddns.dnsconf.map(entry), webhook: ddns.webhook, notallowwanaccess: true, lang: ddns.lang },
+		{ lineWidth: -1 });
+}
+
 root.readDdnsGoConfig = readDdnsGoConfig;
+root.writeDdnsGoConfig = writeDdnsGoConfig;
 })(typeof window === "undefined" ? module.exports : window);
