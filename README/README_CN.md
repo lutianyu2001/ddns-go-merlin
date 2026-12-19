@@ -100,9 +100,9 @@ ddns-go 的配置文件是用户主目录下的 `.ddns_go_config.yaml`，在 Doc
 ### 命令行
 
 ```bash
-/opt/sbin/ddns-go-merlin status                # 或 start、stop、restart
-/opt/sbin/ddns-go-merlin records               # 查看“移除域名解析”会删除哪些记录
-/opt/etc/init.d/S99ddns-go-merlin restart      # 页面没有响应时使用
+/opt/sbin/ddns-go-merlin status                # or start, stop, restart
+/opt/sbin/ddns-go-merlin records               # what Remove DNS would delete
+/opt/etc/init.d/S99ddns-go-merlin restart      # when the page does not respond
 ```
 
 日志位于 `/opt/var/log/ddns-go-merlin.log`。
