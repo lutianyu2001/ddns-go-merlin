@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds the Entware package of ddns-go-merlin for every architecture listed in upstream.conf.
+# Builds the Entware package of ddns-go-merlin for every architecture listed in `upstream.conf`.
 #
 # Usage: scripts/build-ipk.sh [<OUT_DIR>]
-#   <OUT_DIR>  where the .ipk files go; default: dist/
+#   <OUT_DIR>  where the .ipk files go; default: `dist/`
 #
-# The version is RELEASE_VERSION when it is set (a tag, such as v0.1.0), else what git describe gives for the latest tag.
+# The version is `RELEASE_VERSION` when it is set (a tag, such as v0.1.0), else what `git describe` gives for the latest
+# tag.
 #
-# Downloads upstream's release files into .cache/ (kept between runs), checks each against the
-# SHA-256 recorded in upstream.conf, and writes ddns-go-merlin-<version>-<arch>.ipk. The same
+# Downloads upstream's release files into `.cache/` (kept between runs), checks each against the
+# SHA-256 recorded in `upstream.conf`, and writes `ddns-go-merlin-<version>-<arch>.ipk`. The same
 # inputs give the same bytes: file times, owners and order inside the archives are fixed.
 set -euo pipefail
 
@@ -31,14 +32,14 @@ fetch() { # <url> <file> <sha256>
 		curl -fsSL -o "$cache/$2.part" "$1"
 		mv "$cache/$2.part" "$cache/$2"
 	fi
-	echo "$3  $cache/$2" | sha256sum -c --quiet - || { echo "checksum mismatch: $2" >&2; exit 1; }
+	echo "$3  $cache/$2" | sha256sum -c --quiet - || { echo "checksum mismatch: \`$2\`" >&2; exit 1; }
 }
 
 pack() { # <dir> <archive>: a tar.gz with fixed owners, times and order
 	tar -C "$1" --sort=name --owner=0 --group=0 --numeric-owner --mode=go-w --mtime="@$epoch" -cf - . | gzip -n9 > "$2"
 }
 
-components_in() { # <ddns-go binary>: "<part> <version>" of everything upstream.conf's COMPONENTS is to list
+components_in() { # <ddns-go binary>: `<part> <version>` of everything `upstream.conf`'s `COMPONENTS` is to list
 	{
 		LC_ALL=C grep -aoP 'dep\t\S+\tv\S+' "$1" | cut -f2,3 | tr '\t' ' '
 		LC_ALL=C grep -aoP 'go1\.\d+\.\d+' "$1" | sed 's/^go/go v/'
@@ -65,7 +66,7 @@ echo "$BINARIES" | while read -r arch file sha; do
 	cp -a "$root/files/." "$work/data/"
 	tar -C "$work/up" -xzf "$cache/$file" ddns-go LICENSE
 	diff <(echo "$COMPONENTS" | awk 'NF {print $1, $2}' | sort -u) <(components_in "$work/up/ddns-go") >&2 || {
-		echo "$file: the parts compiled into ddns-go differ from COMPONENTS in upstream.conf" >&2; exit 1; }
+		echo "\`$file\`: the parts compiled into ddns-go differ from \`COMPONENTS\` in \`upstream.conf\`" >&2; exit 1; }
 	tar -C "$work/up" -xzf "$cache/$src" --strip-components=2 "ddns-go-$DDNS_GO_VERSION/static/constant.js"
 	tar -C "$work/yaml" -xzf "$cache/$yaml" --strip-components=1 package/LICENSE package/dist/browser/js-yaml.umd.min.js
 	share=$work/data/opt/share/ddns-go-merlin
@@ -74,7 +75,7 @@ echo "$BINARIES" | while read -r arch file sha; do
 	install -m 644 "$work/up/constant.js" "$share/providers.js"
 	install -m 644 "$work/up/LICENSE" "$share/licenses/ddns-go.LICENSE"
 	# The firmware's pages load require.js, and js-yaml would register with it instead of setting
-	# window.jsyaml: the wrapper hides require.js's define from it.
+	# `window.jsyaml`: the wrapper hides require.js's `define` from it.
 	{ echo '(function (define) {'; cat "$work/yaml/dist/browser/js-yaml.umd.min.js"; printf '\n})();\n'; } > "$share/js-yaml.js"
 	{
 		echo "The parts compiled into ddns-go $DDNS_GO_VERSION, each followed by its licence. The full text of the"
