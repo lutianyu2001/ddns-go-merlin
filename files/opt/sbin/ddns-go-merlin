@@ -219,9 +219,9 @@ start_daemon() {
 	daemon_pid >/dev/null && return 0
 	[ "$(setting .merlin.enabled)" = "true" ] || return 0
 	[ "$(setting '.ddns.dnsconf | length')" -gt 0 ] 2>/dev/null || return 0
-	[ -x "$BIN" ] || { say "ddns-go binary is missing: $BIN"; return 1; }
+	[ -x "$BIN" ] || { say "ddns-go binary is missing: \`$BIN\`"; return 1; }
 	( umask 077; jq "$JQ_DDNSGO" "$SETTINGS" > "$CFG.new" ) && mv -f "$CFG.new" "$CFG" || {
-		say "could not write $CFG"; return 1; }
+		say "could not write \`$CFG\`"; return 1; }
 	trim_log
 	_interval=$(setting .merlin.interval)
 	_dns=$(setting .merlin.dns)
@@ -239,7 +239,7 @@ start_daemon() {
 	( unset TZ; DDNS_GO_DAEMON=1 exec nohup "$BIN" "$@" ) >> "$LOG" 2>&1 < /dev/null 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 1
-	daemon_pid >/dev/null || { say "ddns-go exited right after starting; see $LOG"; return 1; }
+	daemon_pid >/dev/null || { say "ddns-go exited right after starting; see \`$LOG\`"; return 1; }
 }
 
 # ---------------------------------------------------------------- state for the page
@@ -317,8 +317,8 @@ remount_menu() { # <new menuTree.js>
 }
 
 mount_ui() {
-	[ -r "$DGM_HELPER" ] || { say "this firmware has no addon support ($DGM_HELPER is missing)"; return 1; }
-	[ -d "$DGM_WWW/user" ] || { say "this firmware has no $DGM_WWW/user for addon pages"; return 1; }
+	[ -r "$DGM_HELPER" ] || { say "this firmware has no addon support (\`$DGM_HELPER\` is missing)"; return 1; }
+	[ -d "$DGM_WWW/user" ] || { say "this firmware has no \`$DGM_WWW/user\` for addon pages"; return 1; }
 	# shellcheck source=/dev/null
 	. "$DGM_HELPER"
 	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
@@ -355,7 +355,7 @@ mount_ui() {
 		}' > "$MENU_TMP.dgm.$$"
 	if ! grep -q "ddns-go-merlin:begin" "$MENU_TMP.dgm.$$"; then
 		rm -f "$MENU_TMP.dgm.$$"
-		say "could not find the WAN entry in the menu; the page is at /$am_webui_page without a menu entry"
+		say "could not find the WAN entry in the menu; the page is at \`/$am_webui_page\` without a menu entry"
 		return 1
 	fi
 	remount_menu "$MENU_TMP.dgm.$$" || { say "could not mount the menu"; return 1; }
