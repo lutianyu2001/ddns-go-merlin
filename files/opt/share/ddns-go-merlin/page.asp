@@ -28,7 +28,7 @@
 #dgm_conf.swap > div { animation: dgm-in .25s ease; }
 @keyframes dgm-in { from { opacity: 0; } }
 #dgm_conf .FormTable { margin-top: 12px; }
-/* The firmware paints every span in a FormTable yellow on a dark ground. */
+/* The firmware paints every span in a `FormTable` yellow on a dark ground. */
 #dgm_conf .FormTable thead span { color: inherit; background: none; }
 #dgm_conf_pick, #dgm_conf_name { width: 170px; box-sizing: border-box; vertical-align: middle; margin: 0 6px 0 0; }
 #dgm_conf_row { display: flex; align-items: center; }
@@ -374,7 +374,7 @@ function save() {
 
 // ---------------------------------------------------------------- removing the DNS records
 
-// The providers and the names of the domains in the saved settings, as {providers, names}. The backend works
+// The providers and the names of the domains in the saved settings, as `{providers, names}`. The backend works
 // from the saved settings too, so edits not applied yet count for nothing here.
 function savedRecords() {
 	var out = { providers: [], names: [] };
@@ -382,7 +382,7 @@ function savedRecords() {
 		["ipv4", "ipv6"].forEach(function (f) {
 			if (!c[f].enable) { return; }
 			c[f].domains.forEach(function (d) {
-				// "sub:root?option=..." names sub.root.
+				// `sub:root?option=...` names `sub.root`.
 				var name = d.split("?")[0].trim().split(":").filter(Boolean).join(".");
 				if (!name) { return; }
 				if (out.providers.indexOf(c.dns.name) < 0) { out.providers.push(c.dns.name); }
@@ -717,7 +717,8 @@ function loadScript(name) {
 function escapeHtml(s) { return el("i", { text: s }).innerHTML; }
 
 // The file may come from another machine: an interface the router does not have, or that has no
-// address there, is replaced by the one a new configuration would use. Returns the replacements that matter, as {a, b}.
+// address there, is replaced by the one a new configuration would use. Returns the replacements that matter, as
+// `{a, b}`.
 function fitInterfaces(conf) {
 	var swaps = [], fresh = newEntry();
 	["ipv4", "ipv6"].forEach(function (key) {
@@ -797,7 +798,8 @@ function openPaste() {
 	}
 }
 
-// The saved secrets, {<merlinid>: <secret>}. The router puts them for a minute into a file named after a key made here.
+// The saved secrets, `{<merlinid>: <secret>}`. The router puts them for a minute into a file named after a key made
+// here.
 function getSecrets() {
 	var key = "", bytes = crypto.getRandomValues(new Uint8Array(16));
 	for (var i = 0; i < bytes.length; i++) { key += (bytes[i] + 256).toString(16).slice(1); }
@@ -923,7 +925,7 @@ function renderForm() {
 	renderConf();
 }
 
-// The first thing missing, as {conf, text}, or null. A configuration never filled in is no mistake,
+// The first thing missing, as `{conf, text}`, or `null`. A configuration never filled in is no mistake,
 // unless ddns-go is to run and there is no other.
 function validate() {
 	var list = filled();

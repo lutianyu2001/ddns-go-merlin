@@ -1,6 +1,6 @@
-// Reads the sample files in tests/configs with the page's config-file.js, and writes them again. Run by tests/run.sh,
-// as node tests/config-file.js <js-yaml.umd.min.js>. The samples are written by hand after the Config struct
-// of ddns-go 6.18.2 and, for before-5.yaml, its single configuration at the top level.
+// Reads the sample files in `tests/configs` with the page's `config-file.js`, and writes them again. Run by
+// `tests/run.sh`, as `node tests/config-file.js <js-yaml.umd.min.js>`. The samples are written by hand after the
+// `Config` struct of ddns-go 6.18.2 and, for `before-5.yaml`, its single configuration at the top level.
 const assert = require("assert"), fs = require("fs"), path = require("path");
 const yaml = require(path.resolve(process.argv[2]));
 const { readDdnsGoConfig, writeDdnsGoConfig } = require("../files/opt/share/ddns-go-merlin/config-file.js");

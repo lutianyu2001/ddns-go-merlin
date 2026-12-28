@@ -3,12 +3,12 @@
 #
 # Usage: tests/run.sh
 #
-# The firmware's commands (nvram, cru, mount, umount, logger, ddns_custom_updated) are stand-ins
+# The firmware's commands (`nvram`, `cru`, `mount`, `umount`, `logger`, `ddns_custom_updated`) are stand-ins
 # that record or imitate what the real ones do; ddns-go is a stand-in that sleeps. What the test
 # checks is what the script leaves on disk: the hooks, the menu, the settings, ddns-go's
 # configuration and the state file the page reads.
-# tests/cloudflare.js stands in for curl and answers as Cloudflare's API does.
-# tests/config-file.js then checks how the page reads and writes a configuration file of ddns-go's own.
+# `tests/cloudflare.js` stands in for `curl` and answers as Cloudflare's API does.
+# `tests/config-file.js` then checks how the page reads and writes a configuration file of ddns-go's own.
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

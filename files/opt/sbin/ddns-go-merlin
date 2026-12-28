@@ -13,11 +13,12 @@
 #   uninstall [upgrade]  remove everything outside the package's own files, settings included (prerm); an upgrade
 #                        keeps the settings and the log
 #
-# The page never talks to ddns-go: ddns-go runs with -noweb and listens on no port. The page reads
-# /www/user/ddns-go-merlin/state.js and log.js through the router's httpd, and writes through the
-# firmware's custom settings (ddnsgo_req, ddnsgo_d<N>, ddnsgo_key) followed by the service event ddnsgomerlin<action>.
+# The page never talks to ddns-go: ddns-go runs with `-noweb` and listens on no port. The page reads
+# `/www/user/ddns-go-merlin/state.js` and `log.js` through the router's httpd, and writes through the
+# firmware's custom settings (`ddnsgo_req`, `ddnsgo_d<N>`, `ddnsgo_key`) followed by the service event
+# `ddnsgomerlin<action>`.
 #
-# Every path can be moved for tests with the DGM_* variables below.
+# Every path can be moved for tests with the `DGM_*` variables below.
 
 PKG_VERSION="@PKG_VERSION@"
 
@@ -98,7 +99,7 @@ def norm: {
 '
 
 # The page never receives a saved secret, so an entry that comes back with an empty one keeps the
-# secret of the saved entry with the same merlinid.
+# secret of the saved entry with the same `merlinid`.
 JQ_MERGE="$JQ_NORMALIZE"'
 ($old[0] | norm) as $o
 | norm
@@ -115,10 +116,10 @@ JQ_MASK='.ddns.dnsconf |= map(if .dns.name == "callback" then .hassecret = false
 
 JQ_DDNSGO='.ddns | .dnsconf |= map(del(.merlinid)) | . + {user: {username: "", password: ""}, notallowwanaccess: true}'
 
-# Providers whose records the page can remove (see remove_records).
+# Providers whose records the page can remove (see `remove_records`).
 REMOVABLE='["cloudflare"]'
 
-# ascii: a domain name as DNS carries it, with "xn--" in place of other scripts.
+# ascii: a domain name as DNS carries it, with `xn--` in place of other scripts.
 JQ_ASCII='
 def digit: if . < 26 then . + 97 else . + 22 end;
 def adapt($d; $n; $first):
@@ -147,8 +148,8 @@ def punycode: # RFC 3492
 def ascii: split(".") | map(if all(explode[]; . < 128) then ascii_downcase else "xn--" + punycode end) | join(".");
 '
 
-# How ddns-go reads a line of the domain list: "sub:root" sets the root domain, and options follow a "?".
-# Gives {root, name, comment}, the comment decoded. unuri undoes what a URL encodes.
+# How ddns-go reads a line of the domain list: `sub:root` sets the root domain, and options follow a `?`.
+# Gives `{root, name, comment}`, the comment decoded. `unuri` undoes what a URL encodes.
 JQ_DOMAIN="$JQ_ASCII"'
 def hex: explode | map(if . > 96 then . - 87 elif . > 64 then . - 55 else . - 48 end) | .[0] * 16 + .[1];
 def utf8: reduce .[] as $b ([]; if $b < 128 then . + [$b] elif $b < 192 then .[:-1] + [.[-1] * 64 + $b - 128]
@@ -231,10 +232,10 @@ start_daemon() {
 		*[!0-9A-Za-z.:\[\]-]*) say "ignoring the custom DNS server: unexpected characters" ;;
 		*) set -- "$@" -dns "$_dns" ;;
 	esac
-	# DDNS_GO_DAEMON=1 makes ddns-go run its loop directly, without probing for a service manager.
-	# 9>&-: ddns-go must not inherit the lock of the request that starts it (see locked).
-	# TZ is unset: the firmware sets it to a POSIX rule (EST5DST,M3.2.0/2,...), which Go does not
-	# read and takes for UTC; without it, ddns-go logs in the zone of /etc/localtime.
+	# `DDNS_GO_DAEMON=1` makes ddns-go run its loop directly, without probing for a service manager.
+	# `9>&-`: ddns-go must not inherit the lock of the request that starts it (see `locked`).
+	# `TZ` is unset: the firmware sets it to a POSIX rule (`EST5DST,M3.2.0/2,...`), which Go does not
+	# read and takes for UTC; without it, ddns-go logs in the zone of `/etc/localtime`.
 	( unset TZ; DDNS_GO_DAEMON=1 exec nohup "$BIN" "$@" ) >> "$LOG" 2>&1 < /dev/null 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 1
@@ -322,7 +323,7 @@ mount_ui() {
 	. "$DGM_HELPER"
 	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
 	am_get_webui_page "$SHARE/page.asp"
-	# shellcheck disable=SC2154 # set by the firmware's helper.sh
+	# shellcheck disable=SC2154 # set by the firmware's `helper.sh`
 	[ "$am_webui_page" != "none" ] || { say "no free slot for an addon page (all 20 are taken)"; return 1; }
 	cp -f "$SHARE/page.asp" "$DGM_WWW/user/$am_webui_page" || return 1
 	echo "$TITLE" > "$DGM_WWW/user/${am_webui_page%.asp}.title"
@@ -391,14 +392,14 @@ remove_event_hook() {
 	_f="$SCRIPTS/service-event"
 	[ -f "$_f" ] || return 0
 	sed -i "/$MARK\$/d" "$_f"
-	# Nothing but the first line that install_event_hook writes into a new file.
+	# Nothing but the first line that `install_event_hook` writes into a new file.
 	[ "$(cat "$_f")" != "#!/bin/sh" ] || rm -f "$_f"
 }
 
-# With firmware_ddns on (the default) and ddns-go enabled, /jffs/scripts/ddns-start is ours, and the
+# With `firmware_ddns` on (the default) and ddns-go enabled, `/jffs/scripts/ddns-start` is ours, and the
 # firmware's custom DDNS follows ddns-go. A script that was there before is kept beside it and put
 # back when either goes off: until ddns-go is set up, the router's DDNS stays as it was. The firmware
-# runs ddns-start after an update at any other DDNS service too, and that is none of ddns-go's: the
+# runs `ddns-start` after an update at any other DDNS service too, and that is none of ddns-go's: the
 # script that was there before runs then, as it does when the package's files are gone.
 sync_ddns_start() {
 	_f="$SCRIPTS/ddns-start"; _bak="$_f.before-ddns-go-merlin"
@@ -466,7 +467,7 @@ save_from_page() {
 	else record_result "$_req" false notStarted; fi
 }
 
-# The saved secrets, {<merlinid>: <secret>}, for a configuration file the page exports. They go into a file that needs
+# The saved secrets, `{<merlinid>: <secret>}`, for a configuration file the page exports. They go into a file that needs
 # the router's login like every page, under a name only the asking page knows, and for one minute.
 export_secrets() {
 	_key=$(custom_get ddnsgo_key)
@@ -481,7 +482,7 @@ export_secrets() {
 
 # ---------------------------------------------------------------- the DNS records at Cloudflare
 
-log_line() { # <Chinese> <English>: a line in ddns-go's log, in its format and language, unless _quiet is set
+log_line() { # <Chinese> <English>: a line in ddns-go's log, in its format and language, unless `_quiet` is set
 	[ -z "$_quiet" ] || return 0
 	[ "$(setting .ddns.lang)" = "en" ] && shift
 	if [ -e /etc/localtime ]; then _now=$(date '+%Y/%m/%d %H:%M:%S'); else _now=$(date -u '+%Y/%m/%d %H:%M:%S'); fi
@@ -511,7 +512,7 @@ EOF
 	return 1
 }
 
-# Writes to $_want a line for each record the settings ask for, as JQ_RECORDS gives them but with all the zones.
+# Writes to `$_want` a line for each record the settings ask for, as `JQ_RECORDS` gives them but with all the zones.
 want_records() {
 	_want="$DGM_TMP/ddns-go-merlin.want"
 	jq -r "$JQ_RECORDS" "$SETTINGS" > "$_want.all" 2>/dev/null || {
@@ -533,7 +534,7 @@ find_zone() { # <configuration's index> <name> <zones it may be in>...: sets _zo
 }
 
 # Prints the records of a type and name as a JSON list, by the query ddns-go itself uses: those with the comment the
-# domain was given, or all when it was given none (-). An answer with any other record than asked for fails.
+# domain was given, or all when it was given none (`-`). An answer with any other record than asked for fails.
 get_records() { # <configuration's index> <zone id> <type> <name> <comment, URL-encoded, or ->
 	_query="type=$3&per_page=50&name=$(printf '%s' "$4" | jq -sRr @uri)"
 	[ "$5" = - ] || _query="$_query&comment=$5"
@@ -550,9 +551,9 @@ get_records() { # <configuration's index> <zone id> <type> <name> <comment, URL-
 # Removing the records is to bring back what was there before ddns-go, so it has to know which records ddns-go created.
 # ddns-go writes each one to its log, and from there this puts the mark at the start of the record's comment, once.
 # Records ddns-go only updates, and one whose mark was taken away, get none. A domain given a comment of its own is
-# found by ddns-go through exactly that comment, so its record's id is kept in $CREATED instead.
+# found by ddns-go through exactly that comment, so its record's id is kept in `$CREATED` instead.
 #
-# $SEEN holds the last such line of the log that is done; when the log no longer has it, all its lines are newer.
+# `$SEEN` holds the last such line of the log that is done; when the log no longer has it, all its lines are newer.
 mark_created() {
 	_new="$DGM_TMP/ddns-go-merlin.new"
 	grep -E '新增域名解析 .* 成功!|Added domain .* successfully!' "$LOG" 2>/dev/null \
@@ -584,7 +585,7 @@ mark_created() {
 	return "$_failed"
 }
 
-mark_record() { # the one mark_created is at, with the address $_ip
+mark_record() { # the one `mark_created` is at, with the address `$_ip`
 	_records=$(get_records "$_i" "$_zone" "$_type" "$_name" "$_comment") || return 1
 	printf '%s' "$_records" | jq -r --arg m "$RECORD_MARK" --arg ip "$_ip" '.[] | select(.content == $ip)
 		| select(.comment | startswith($m) | not) | .id + " " + ({comment: ($m + .comment)} | tojson)' > "$_want.ids" || return 1
@@ -596,7 +597,7 @@ mark_record() { # the one mark_created is at, with the address $_ip
 	done < "$_want.ids"
 }
 
-# Prints "<configuration's index> <zone id> <record id> <type> <name> <content>" for every record remove_records
+# Prints `<configuration's index> <zone id> <record id> <type> <name> <content>` for every record `remove_records`
 # deletes.
 find_records() {
 	want_records || return 1
@@ -617,7 +618,7 @@ list_records() {
 	rm -f "$DGM_TMP"/ddns-go-merlin.want* "$DGM_TMP"/ddns-go-merlin.found*
 }
 
-# Deletes every record find_records prints. Fails when one is left.
+# Deletes every record `find_records` prints. Fails when one is left.
 remove_records() {
 	_found="$DGM_TMP/ddns-go-merlin.found"
 	find_records > "$_found.all" || return 1
@@ -667,7 +668,7 @@ service_event() { # <event> <target>
 
 # ---------------------------------------------------------------- commands
 
-locked() { # runs "$@" holding the lock, so that two requests never rewrite the same files at once
+locked() { # runs `"$@"` holding the lock, so that two requests never rewrite the same files at once
 	if [ -x /usr/bin/flock ] || which flock >/dev/null 2>&1; then
 		( flock 9; "$@" ) 9> "$LOCK"
 	else "$@"; fi

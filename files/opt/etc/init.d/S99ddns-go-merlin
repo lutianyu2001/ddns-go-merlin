@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entware runs this at boot (start) and before the disk is unmounted (stop).
+# Entware runs this at boot (`start`) and before the disk is unmounted (`stop`).
 
 HELPER=/opt/sbin/ddns-go-merlin
 

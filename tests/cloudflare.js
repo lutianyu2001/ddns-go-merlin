@@ -1,7 +1,9 @@
-// Stands in for curl in tests/run.sh and answers as Cloudflare's API does, from the records in the JSON file
-// $CLOUDFLARE: {token, zones: {<name>: <id>}, records: [{id, zone, type, name, content, comment}], deny: <record id>}.
-// "deny" is a record that may not be changed or deleted.
-// Each request is added to $CLOUDFLARE.log, with the whole command line, so that the test can look for the token there.
+// Stands in for `curl` in `tests/run.sh` and answers as Cloudflare's API does, from the records in the JSON file
+// `$CLOUDFLARE`:
+// `{token, zones: {<name>: <id>}, records: [{id, zone, type, name, content, comment}], deny: <record id>}`.
+// `deny` is a record that may not be changed or deleted.
+// Each request is added to `$CLOUDFLARE.log`, with the whole command line, so that the test can look for the token
+// there.
 "use strict";
 const fs = require("fs");
 const args = process.argv.slice(2), file = process.env.CLOUDFLARE;
