@@ -14,7 +14,7 @@
 #                        keeps the settings and the log
 #
 # The page never talks to ddns-go: ddns-go runs with `-noweb` and listens on no port. The page reads
-# `/www/user/ddns-go-merlin/state.js` and `log.js` through the router's httpd, and writes through the
+# /www/user/ddns-go-merlin/state.js and log.js through the router's httpd, and writes through the
 # firmware's custom settings (`ddnsgo_req`, `ddnsgo_d<N>`, `ddnsgo_key`) followed by the service event
 # `ddnsgomerlin<action>`.
 #
@@ -219,9 +219,9 @@ start_daemon() {
 	daemon_pid >/dev/null && return 0
 	[ "$(setting .merlin.enabled)" = "true" ] || return 0
 	[ "$(setting '.ddns.dnsconf | length')" -gt 0 ] 2>/dev/null || return 0
-	[ -x "$BIN" ] || { say "ddns-go binary is missing: \`$BIN\`"; return 1; }
+	[ -x "$BIN" ] || { say "ddns-go binary is missing: $BIN"; return 1; }
 	( umask 077; jq "$JQ_DDNSGO" "$SETTINGS" > "$CFG.new" ) && mv -f "$CFG.new" "$CFG" || {
-		say "could not write \`$CFG\`"; return 1; }
+		say "could not write \"$CFG\""; return 1; }
 	trim_log
 	_interval=$(setting .merlin.interval)
 	_dns=$(setting .merlin.dns)
@@ -235,11 +235,11 @@ start_daemon() {
 	# `DDNS_GO_DAEMON=1` makes ddns-go run its loop directly, without probing for a service manager.
 	# `9>&-`: ddns-go must not inherit the lock of the request that starts it (see `locked`).
 	# `TZ` is unset: the firmware sets it to a POSIX rule (`EST5DST,M3.2.0/2,...`), which Go does not
-	# read and takes for UTC; without it, ddns-go logs in the zone of `/etc/localtime`.
+	# read and takes for UTC; without it, ddns-go logs in the zone of /etc/localtime.
 	( unset TZ; DDNS_GO_DAEMON=1 exec nohup "$BIN" "$@" ) >> "$LOG" 2>&1 < /dev/null 9>&- &
 	echo $! > "$PIDFILE"
 	sleep 1
-	daemon_pid >/dev/null || { say "ddns-go exited right after starting; see \`$LOG\`"; return 1; }
+	daemon_pid >/dev/null || { say "ddns-go exited right after starting; see \"$LOG\""; return 1; }
 }
 
 # ---------------------------------------------------------------- state for the page
@@ -317,13 +317,13 @@ remount_menu() { # <new menuTree.js>
 }
 
 mount_ui() {
-	[ -r "$DGM_HELPER" ] || { say "this firmware has no addon support (\`$DGM_HELPER\` is missing)"; return 1; }
-	[ -d "$DGM_WWW/user" ] || { say "this firmware has no \`$DGM_WWW/user\` for addon pages"; return 1; }
+	[ -r "$DGM_HELPER" ] || { say "this firmware has no addon support (\"$DGM_HELPER\" is missing)"; return 1; }
+	[ -d "$DGM_WWW/user" ] || { say "this firmware has no \"$DGM_WWW/user\" for addon pages"; return 1; }
 	# shellcheck source=/dev/null
 	. "$DGM_HELPER"
 	for _p in $(our_pages); do rm -f "$_p.asp" "$_p.title"; done
 	am_get_webui_page "$SHARE/page.asp"
-	# shellcheck disable=SC2154 # set by the firmware's `helper.sh`
+	# shellcheck disable=SC2154 # set by the firmware's helper.sh
 	[ "$am_webui_page" != "none" ] || { say "no free slot for an addon page (all 20 are taken)"; return 1; }
 	cp -f "$SHARE/page.asp" "$DGM_WWW/user/$am_webui_page" || return 1
 	echo "$TITLE" > "$DGM_WWW/user/${am_webui_page%.asp}.title"
@@ -355,7 +355,7 @@ mount_ui() {
 		}' > "$MENU_TMP.dgm.$$"
 	if ! grep -q "ddns-go-merlin:begin" "$MENU_TMP.dgm.$$"; then
 		rm -f "$MENU_TMP.dgm.$$"
-		say "could not find the WAN entry in the menu; the page is at \`/$am_webui_page\` without a menu entry"
+		say "could not find the WAN entry in the menu; the page is at /$am_webui_page without a menu entry"
 		return 1
 	fi
 	remount_menu "$MENU_TMP.dgm.$$" || { say "could not mount the menu"; return 1; }
@@ -396,7 +396,7 @@ remove_event_hook() {
 	[ "$(cat "$_f")" != "#!/bin/sh" ] || rm -f "$_f"
 }
 
-# With `firmware_ddns` on (the default) and ddns-go enabled, `/jffs/scripts/ddns-start` is ours, and the
+# With `firmware_ddns` on (the default) and ddns-go enabled, /jffs/scripts/ddns-start is ours, and the
 # firmware's custom DDNS follows ddns-go. A script that was there before is kept beside it and put
 # back when either goes off: until ddns-go is set up, the router's DDNS stays as it was. The firmware
 # runs `ddns-start` after an update at any other DDNS service too, and that is none of ddns-go's: the

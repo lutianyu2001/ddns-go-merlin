@@ -1,4 +1,4 @@
-// Reads and writes a configuration file of ddns-go's own (`.ddns_go_config.yaml`), from and to the entries the page
+// Reads and writes a configuration file of ddns-go's own (.ddns_go_config.yaml), from and to the entries the page
 // edits. The page loads this file and js-yaml only when it imports or exports.
 //
 // readDdnsGoConfig(text, yaml) returns `{dnsconf: [...], webhook: {...}}`, or throws. An Error with

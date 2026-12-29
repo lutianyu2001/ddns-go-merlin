@@ -7,8 +7,8 @@
 # that record or imitate what the real ones do; ddns-go is a stand-in that sleeps. What the test
 # checks is what the script leaves on disk: the hooks, the menu, the settings, ddns-go's
 # configuration and the state file the page reads.
-# `tests/cloudflare.js` stands in for `curl` and answers as Cloudflare's API does.
-# `tests/config-file.js` then checks how the page reads and writes a configuration file of ddns-go's own.
+# tests/cloudflare.js stands in for `curl` and answers as Cloudflare's API does.
+# tests/config-file.js then checks how the page reads and writes a configuration file of ddns-go's own.
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -267,7 +267,7 @@ remove m9
 check "remove: what ddns-go created is gone, but for one that lost its mark, every other left" test "$(left)" = "r1 r2 r3 r4 r6 r9 r11"
 check "remove: ddns-go stopped, switched off and saved, \`ddns-start\` put back" bash -c "jq -e '.req == \"m9\" and .ok == true and .running == false and .settings.merlin.enabled == false' '$state' && jq -e '.merlin.enabled == false and .ddns.dnsconf[1].dns.secret == \"s3cret\" and .ddns.dnsconf[0].ipv4.domains == [\"a.example.com\"]' '$settings' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
 check "remove: settings still readable by the owner alone" test "$(stat -c %a "$settings")" = 600
-check "remove: the token on no command line, nothing left in \`/tmp\`" bash -c "! grep -q s3cret '$CLOUDFLARE.log' && ! ls '$t'/tmp/ddns-go-merlin.want* '$t'/tmp/ddns-go-merlin.found*"
+check "remove: the token on no command line, nothing left in /tmp" bash -c "! grep -q s3cret '$CLOUDFLARE.log' && ! ls '$t'/tmp/ddns-go-merlin.want* '$t'/tmp/ddns-go-merlin.found*"
 marked_db
 sh "$dgm" service-event start ddnsgomerlinremove < /dev/null
 check "remove: the same request again does nothing" test ! -s "$CLOUDFLARE.log"
@@ -303,7 +303,7 @@ check "uninstall: the other addon is as it was" bash -c "grep -qx other '$t/www/
 . "$root/upstream.conf"
 yaml=$root/.cache/js-yaml-$JS_YAML_VERSION.tgz
 if [ -f "$yaml" ]; then tar -xzOf "$yaml" package/dist/browser/js-yaml.umd.min.js > "$t/js-yaml.js"
-else echo "      \`$yaml\` is missing: run \`scripts/build-ipk.sh\` first"; fi
+else echo "      \"$yaml\" is missing: run \`scripts/build-ipk.sh\` first"; fi
 check "import and export: ddns-go's configuration files" node "$root/tests/config-file.js" "$t/js-yaml.js"
 
 echo

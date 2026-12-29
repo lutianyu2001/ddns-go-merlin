@@ -1,4 +1,4 @@
-// Stands in for `curl` in `tests/run.sh` and answers as Cloudflare's API does, from the records in the JSON file
+// Stands in for `curl` in tests/run.sh and answers as Cloudflare's API does, from the records in the JSON file
 // `$CLOUDFLARE`:
 // `{token, zones: {<name>: <id>}, records: [{id, zone, type, name, content, comment}], deny: <record id>}`.
 // `deny` is a record that may not be changed or deleted.

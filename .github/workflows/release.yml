@@ -1,7 +1,7 @@
-# The release: pushing a version tag runs `ci.yml`, builds the package and creates the GitHub release with it and
+# The release: pushing a version tag runs ci.yml, builds the package and creates the GitHub release with it and
 # with an opkg feed beside it (`Packages`, `Packages.gz`), so that a router installs and upgrades from
-# `releases/latest/download`. By hand: `RELEASE_VERSION=<TAG> scripts/build-ipk.sh`, `scripts/make-feed.sh dist`,
-# then `gh release create` with the files in `dist/`.
+# releases/latest/download. By hand: `RELEASE_VERSION=<TAG> scripts/build-ipk.sh`, `scripts/make-feed.sh dist`,
+# then `gh release create` with the files in dist/.
 name: Release
 
 on:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   # Whether the tag is a pre-release: one that ends in `-alpha`, `-beta`, `-rc`, `-pre`, `-preview` or `-dev`, with
-  # or without a number after it (v1.2.0-rc.1, v1.2.0-rc1). It gets a GitHub pre-release, which `releases/latest`
+  # or without a number after it (v1.2.0-rc.1, v1.2.0-rc1). It gets a GitHub pre-release, which releases/latest
   # leaves out, so no router upgrades to it.
   kind:
     runs-on: ubuntu-24.04

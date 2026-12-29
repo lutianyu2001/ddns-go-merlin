@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Turns a directory of .ipk files into an opkg feed: writes `Packages` and `Packages.gz` beside them.
+# Turns a directory of .ipk files into an opkg feed: writes Packages and Packages.gz beside them.
 #
 # Usage: scripts/make-feed.sh <FEED_DIR>
 #   <FEED_DIR>  a directory holding the .ipk files, of every architecture: opkg takes the one for its router
@@ -9,7 +9,7 @@ dir=${1:?usage: scripts/make-feed.sh <FEED_DIR>}
 cd "$dir"
 : > Packages
 for ipk in *.ipk; do
-	[ -f "$ipk" ] || { echo "no \`.ipk\` files in \`$dir\`" >&2; exit 1; }
+	[ -f "$ipk" ] || { echo "no .ipk files in \"$dir\"" >&2; exit 1; }
 	tar -xzOf "$ipk" ./control.tar.gz | tar -xzOf - ./control | sed '/^$/d' >> Packages
 	{
 		echo "Filename: $ipk"
