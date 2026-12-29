@@ -9,7 +9,7 @@ dir=${1:?usage: scripts/make-feed.sh <FEED_DIR>}
 cd "$dir"
 : > Packages
 for ipk in *.ipk; do
-	[ -f "$ipk" ] || { echo "no .ipk files in \`$dir\`" >&2; exit 1; }
+	[ -f "$ipk" ] || { echo "no \`.ipk\` files in \`$dir\`" >&2; exit 1; }
 	tar -xzOf "$ipk" ./control.tar.gz | tar -xzOf - ./control | sed '/^$/d' >> Packages
 	{
 		echo "Filename: $ipk"
