@@ -399,7 +399,7 @@ remove_event_hook() {
 # With `firmware_ddns` on (the default) and ddns-go enabled, /jffs/scripts/ddns-start is ours, and the
 # firmware's custom DDNS follows ddns-go. A script that was there before is kept beside it and put
 # back when either goes off: until ddns-go is set up, the router's DDNS stays as it was. The firmware
-# runs `ddns-start` after an update at any other DDNS service too, and that is none of ddns-go's: the
+# runs ddns-start after an update at any other DDNS service too, and that is none of ddns-go's: the
 # script that was there before runs then, as it does when the package's files are gone.
 sync_ddns_start() {
 	_f="$SCRIPTS/ddns-start"; _bak="$_f.before-ddns-go-merlin"

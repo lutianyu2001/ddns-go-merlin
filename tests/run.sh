@@ -125,9 +125,9 @@ check "boot: the scripts an import and an export need are served" bash -c "cd '$
 check "boot: menu entry follows the WAN entry" bash -c "awk '/menu_WAN/{w=NR} /menu_DDNSGo/{d=NR} /menu_IPv6/{v=NR} END{exit !(w<d && d<v)}' '$menu'"
 check "boot: menu entry points at the page" grep -q 'url: "user2.asp", tabName: "DDNS-Go"' "$menu"
 check "boot: the menu is still valid JavaScript with four entries" node -e "let m; global.define = f => { m = f(); }; require('$menu'); if (m.list.length !== 4 || m.list[2].index !== 'menu_DDNSGo') process.exit(1)"
-check "boot: \`service-event\` hook added on its own line" bash -c "[ \$(grep -c . '$t/jffs/scripts/service-event') = 3 ] && grep -q 'other addon\$' '$t/jffs/scripts/service-event'"
+check "boot: service-event hook added on its own line" bash -c "[ \$(grep -c . '$t/jffs/scripts/service-event') = 3 ] && grep -q 'other addon\$' '$t/jffs/scripts/service-event'"
 check "boot: state is valid JSON, ddns-go off, firmware DDNS option on" jq -e '.running == false and .settings.merlin.enabled == false and .settings.merlin.firmware_ddns == true and .wan_if == "eth0"' "$state"
-check "boot: \`ddns-start\` left alone while ddns-go is disabled" grep -qx 'echo dummy' "$t/jffs/scripts/ddns-start"
+check "boot: ddns-start left alone while ddns-go is disabled" grep -qx 'echo dummy' "$t/jffs/scripts/ddns-start"
 sh "$dgm" boot < /dev/null
 check "second boot: one menu entry, one page, one hook" bash -c "[ \$(grep -c menu_DDNSGo '$menu') = 2 ] && [ ! -e '$t/www/user/user3.asp' ] && [ \$(grep -c ddns-go-merlin '$t/jffs/scripts/service-event') = 1 ]"
 
@@ -141,13 +141,13 @@ check "save: settings readable by the owner alone" bash -c "[ \$(stat -c %a '$se
 check "save: ddns-go started with the settings' options" bash -c "tr '\\0' ' ' < /proc/\$(cat '$t/opt/var/run/ddns-go-merlin.pid')/cmdline | grep -q -- '-noweb -c .*ddns-go.json -f 30 -skipVerify -dns 1.1.1.1'"
 check "save: ddns-go runs without the firmware's \`TZ\`" bash -c "p=\$(cat '$t/opt/var/run/ddns-go-merlin.pid') && grep -qz '^DDNS_GO_DAEMON=1' /proc/\$p/environ && ! grep -qz '^TZ=' /proc/\$p/environ"
 check "save: data chunks removed, other addons' settings kept" bash -c "! grep -q '^ddnsgo_d' '$custom' && grep -qx 'skynet_x keep-me' '$custom'"
-check "save: \`ddns-start\` taken over, the old one kept aside" bash -c "grep -q '# ddns-go-merlin' '$t/jffs/scripts/ddns-start' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start.before-ddns-go-merlin'"
+check "save: ddns-start taken over, the old one kept aside" bash -c "grep -q '# ddns-go-merlin' '$t/jffs/scripts/ddns-start' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start.before-ddns-go-merlin'"
 sh "$t/jffs/scripts/ddns-start" 1.2.3.4 < /dev/null
-check "\`ddns-start\` reports success while ddns-go runs" grep -qx 1 "$t/ddns_custom_updated"
+check "ddns-start reports success while ddns-go runs" grep -qx 1 "$t/ddns_custom_updated"
 rm -f "$t/ddns_custom_updated"; echo WWW.ASUS.COM > "$t/ddns_server"
-check "\`ddns-start\` with another DDNS server: the old script runs, the firmware is told nothing" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ] && [ ! -e '$t/ddns_custom_updated' ]"
+check "ddns-start with another DDNS server: the old script runs, the firmware is told nothing" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ] && [ ! -e '$t/ddns_custom_updated' ]"
 echo CUSTOM > "$t/ddns_server"; mv "$dgm" "$dgm.away"
-check "\`ddns-start\` with the package's files gone: the old script runs" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ]"
+check "ddns-start with the package's files gone: the old script runs" bash -c "[ \"\$(sh '$t/jffs/scripts/ddns-start' 1.2.3.4)\" = dummy ]"
 mv "$dgm.away" "$dgm"
 
 export_key() { # <key>
@@ -169,12 +169,12 @@ sh "$dgm" service-event start ddnsgomerlinsave < /dev/null
 check "bad data: refused, settings unchanged" bash -c "jq -e '.req == \"r3\" and .ok == false and (.error | length > 0)' '$state' && [ \"\$(cat '$settings')\" = '$before' ]"
 
 send r4 "$(page_settings false true "$(entry e1 "")")"
-check "disable: ddns-go stopped, \`ddns-start\` put back" bash -c "jq -e '.running == false' '$state' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start' && [ ! -e '$t/jffs/scripts/ddns-start.before-ddns-go-merlin' ]"
+check "disable: ddns-go stopped, ddns-start put back" bash -c "jq -e '.running == false' '$state' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start' && [ ! -e '$t/jffs/scripts/ddns-start.before-ddns-go-merlin' ]"
 sh "$t/opt/sbin/ddns-go-merlin" ddns-start < /dev/null
-check "\`ddns-start\` reports failure while ddns-go is off" grep -qx 0 "$t/ddns_custom_updated"
+check "ddns-start reports failure while ddns-go is off" grep -qx 0 "$t/ddns_custom_updated"
 
 send r4b "$(page_settings true false "$(entry e1 "")")"
-check "option off: ddns-go runs, \`ddns-start\` stays the old one" bash -c "jq -e '.running == true' '$state' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
+check "option off: ddns-go runs, ddns-start stays the old one" bash -c "jq -e '.running == true' '$state' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
 # Marking and removing the DNS records. The one of "home 1" belongs to a domain given that comment.
 cloudflare_db() { # [<jq program changing it>]
 	jq -n '{token: "s3cret", zones: {"example.com": "z1", "example.org": "z2", "sub.example.org": "z3"}, records: [
@@ -265,7 +265,7 @@ cp "$t/opt/etc/ddns-go-merlin/created" "$t/created"
 marked_db '.records[1].comment = ""'   # a mark taken away by hand
 remove m9
 check "remove: what ddns-go created is gone, but for one that lost its mark, every other left" test "$(left)" = "r1 r2 r3 r4 r6 r9 r11"
-check "remove: ddns-go stopped, switched off and saved, \`ddns-start\` put back" bash -c "jq -e '.req == \"m9\" and .ok == true and .running == false and .settings.merlin.enabled == false' '$state' && jq -e '.merlin.enabled == false and .ddns.dnsconf[1].dns.secret == \"s3cret\" and .ddns.dnsconf[0].ipv4.domains == [\"a.example.com\"]' '$settings' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
+check "remove: ddns-go stopped, switched off and saved, ddns-start put back" bash -c "jq -e '.req == \"m9\" and .ok == true and .running == false and .settings.merlin.enabled == false' '$state' && jq -e '.merlin.enabled == false and .ddns.dnsconf[1].dns.secret == \"s3cret\" and .ddns.dnsconf[0].ipv4.domains == [\"a.example.com\"]' '$settings' && grep -qx 'echo dummy' '$t/jffs/scripts/ddns-start'"
 check "remove: settings still readable by the owner alone" test "$(stat -c %a "$settings")" = 600
 check "remove: the token on no command line, nothing left in /tmp" bash -c "! grep -q s3cret '$CLOUDFLARE.log' && ! ls '$t'/tmp/ddns-go-merlin.want* '$t'/tmp/ddns-go-merlin.found*"
 marked_db

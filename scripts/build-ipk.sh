@@ -8,7 +8,7 @@
 # tag.
 #
 # Downloads upstream's release files into .cache/ (kept between runs), checks each against the
-# SHA-256 recorded in upstream.conf, and writes `ddns-go-merlin-<version>-<arch>.ipk`. The same
+# SHA-256 recorded in upstream.conf, and writes ddns-go-merlin-<version>-<arch>.ipk. The same
 # inputs give the same bytes: file times, owners and order inside the archives are fixed.
 set -euo pipefail
 
